@@ -1,0 +1,12 @@
+.git
+.github
+.gitignore
+.wrangler
+node_modules
+scripts
+supabase
+feed.mjs
+README.md
+LICENSE
+vercel.json
+wrangler.jsonc

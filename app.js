@@ -79,6 +79,7 @@ async function home(cat) {
   si.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { term = si.value.replace(/[%_\\,()*]/g, ' ').trim(); load(ord); }, 300); };
   const tabs = el('div', 'tabs'), list = el('div', 'grid');
   app.append(hero, tabs, list);
+  if (!c) sb.from('settings').select('value').eq('key', 'pengumuman').maybeSingle().then(({ data }) => { if (data?.value && hero.isConnected) hero.before(el('p', 'card', '📢 ' + data.value)); });
   let seq = 0, from = 0;
   const more = el('button', 'btn out more', 'Muat lebih banyak'); more.onclick = () => load(ord, true);
   async function load(order, add) {
@@ -344,6 +345,7 @@ async function editor(id) {
   app.append(f);
 }
 
+let adminTab = 'Artikel';
 async function admin() {
   const my = nav;
   if (!me || me.role !== 'admin') return notFound();
@@ -374,6 +376,7 @@ async function admin() {
     Artikel: () => table(['Judul', 'Penulis', 'Status', 'Dibaca', 'Aksi'], posts.map(p => {
       const a = el('span');
       a.append(btn('Edit', () => go('/kirim/' + p.id)), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
+        ...(p.status === 'pending' ? [btn('Tolak', () => call(sb.from('posts').update({ status: 'draft' }).eq('id', p.id)))] : []),
         btn('Hapus', async () => {
           if (!confirm('Hapus artikel ini permanen?')) return;
           if (okImg(p.image_url)) await sb.storage.from('covers').remove([p.image_url.split('/covers/')[1]]);
@@ -387,14 +390,71 @@ async function admin() {
         btn('Hapus akun', () => { if (confirm('Hapus akun beserta semua artikel dan komentarnya?')) call(sb.rpc('admin_delete_user', { uid: u.id })); }));
       return [u.name, u.email, fmt(u.created_at), u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('id-ID') : '-', `${u.posts} artikel, ${u.comments} komentar`, u.role === 'admin' ? 'Admin' : u.blocked ? 'Diblokir' : 'Aktif', a];
     })),
-    Aktivitas: () => table(['Waktu', 'Pelaku', 'Aksi', 'Detail'], acts.map(a => [new Date(a.created_at).toLocaleString('id-ID'), names[a.user_id] || '-', a.action, a.detail || '']))
+    Aktivitas: () => {
+      const box = el('div');
+      const t = table(['Aksi hapus', 'Waktu', 'Pelaku', 'Aksi', 'Detail'], acts.map(x => {
+        const b = btn('Hapus', async () => {
+          if (!confirm('Hapus catatan ini?')) return;
+          const { error } = await sb.from('activity').delete().eq('id', x.id);
+          if (error) return alert('Gagal: ' + error.message);
+          acts.splice(acts.indexOf(x), 1); b.closest('tr').remove();
+        });
+        return [b, new Date(x.created_at).toLocaleString('id-ID'), names[x.user_id] || '-', x.action, x.detail || ''];
+      }));
+      box.append(btn('Hapus semua', () => { if (confirm('Hapus SEMUA catatan aktivitas?')) call(sb.from('activity').delete().gt('id', 0)); }), t);
+      return box;
+    },
+    Komentar: () => {
+      const box = el('div', null, 'Memuat…');
+      sb.from('comments').select('id,body,created_at,profiles(name),posts(title,slug,categories(slug))').order('created_at', { ascending: false }).limit(100).then(({ data, error }) => {
+        if (error) return box.textContent = 'Gagal memuat komentar.';
+        box.replaceChildren(table(['Aksi', 'Penulis', 'Komentar', 'Artikel'], data.map(k => [
+          btn('Hapus', () => { if (confirm('Hapus komentar ini?')) call(sb.from('comments').delete().eq('id', k.id)); }),
+          k.profiles?.name || '-', k.body, k.posts ? link(k.posts.title, `/${k.posts.categories.slug}/${k.posts.slug}`) : '-'])));
+      });
+      return box;
+    },
+    Kategori: () => {
+      const refresh = async p => {
+        const { error } = await p;
+        if (error) return alert(error.code === '23503' ? 'Kategori masih berisi artikel.' : 'Gagal: ' + error.message);
+        const { data } = await sb.from('categories').select('id,slug,name').order('name'); cats = data || [];
+        await who(); admin();
+      };
+      const box = el('div');
+      box.append(btn('Tambah kategori', () => {
+        const name = (prompt('Nama kategori baru:') || '').trim().slice(0, 40);
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        if (slug) refresh(sb.from('categories').insert({ name, slug }));
+      }), table(['Nama', 'Alamat', 'Aksi'], cats.map(c => {
+        const a = el('span');
+        a.append(btn('Ubah nama', () => { const name = (prompt('Nama baru:', c.name) || '').trim().slice(0, 40); if (name) refresh(sb.from('categories').update({ name }).eq('id', c.id)); }),
+          btn('Hapus', () => { if (confirm('Hapus kategori ' + c.name + '?')) refresh(sb.from('categories').delete().eq('id', c.id)); }));
+        return [c.name, '/' + c.slug, a];
+      })));
+      return box;
+    },
+    Situs: () => {
+      const box = el('div', 'box'), ta = el('textarea'), msg = el('p', 'muted');
+      ta.maxLength = 300;
+      sb.from('settings').select('value').eq('key', 'pengumuman').maybeSingle().then(({ data }) => ta.value = data?.value || '');
+      box.append(field('Pengumuman di beranda (kosongkan untuk menyembunyikan)', ta),
+        btn('Simpan pengumuman', async () => { const { error } = await sb.from('settings').upsert({ key: 'pengumuman', value: ta.value.trim() }); msg.textContent = error ? 'Gagal. Jalankan SQL fitur admin.' : 'Tersimpan.'; }),
+        btn('Unduh cadangan artikel', async () => {
+          const { data, error } = await sb.from('posts').select('title,slug,excerpt,body,image_url,status,views,created_at,published_at,categories(slug)').limit(1000);
+          if (error) return msg.textContent = 'Gagal membuat cadangan.';
+          const a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+          a.download = 'cadangan-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          msg.textContent = data.length + ' artikel diunduh.';
+        }), msg);
+      return box;
+    }
   };
-  Object.keys(views).forEach((k, i) => {
-    const b = el('button', i ? '' : 'on', k);
-    b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); pane.replaceChildren(views[k]()); };
-    tabs.append(b);
-  });
-  pane.append(views.Artikel());
+  const find = el('input', 'search'); find.type = 'search'; find.placeholder = 'Cari di tabel…'; find.setAttribute('aria-label', 'Cari di tabel');
+  find.oninput = () => pane.querySelectorAll('tr').forEach((r, i) => { if (i) r.hidden = !r.textContent.toLowerCase().includes(find.value.toLowerCase()); });
+  const show = (k, b) => { adminTab = k; find.value = ''; find.hidden = k === 'Situs'; tabs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pane.replaceChildren(views[k]()); };
+  tabs.classList.add('scroll'); pane.before(find);
+  Object.keys(views).forEach(k => { const b = el('button', '', k); b.onclick = () => show(k, b); tabs.append(b); if (k === adminTab) show(k, b); });
 }
 
 async function route() {

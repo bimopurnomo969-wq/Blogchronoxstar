@@ -1,0 +1,8 @@
+# ChronoxStar Blog
+
+> Ruang terbuka untuk esai, berita, dan gagasan (bahasa Indonesia). Artikel member ditinjau admin sebelum terbit.
+
+## Halaman
+- [Beranda](https://chronoxstar-dev.my.id/)
+- [Tentang](https://chronoxstar-dev.my.id/tentang)
+- [RSS](https://chronoxstar-dev.my.id/rss.xml)

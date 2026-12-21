@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /login
+Disallow: /kirim
+Disallow: /saya
+Disallow: /reset
+Disallow: /tersimpan
+
+Sitemap: https://chronoxstar-dev.my.id/sitemap.xml

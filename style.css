@@ -69,3 +69,38 @@ header{background:color-mix(in srgb,var(--soft) 85%,transparent);backdrop-filter
 .card:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0b193022}
 .btn{border-radius:999px;font-weight:600}
 .more{display:block;margin:24px auto}
+
+/* Menyesuaikan perangkat */
+.cover{object-fit:contain;height:auto;max-height:75vh}
+
+/* HP */
+@media (max-width:599px){
+  main{padding:16px 14px 48px}
+  .hero{padding:20px 16px;border-radius:14px}
+  .prose{font-size:1.05rem;line-height:1.8}
+  .box .btn{width:100%}
+}
+
+/* Laptop & PC: menu tampil mendatar, tombol ☰ disembunyikan */
+@media (min-width:900px){
+  #burger{display:none}
+  #menu,#menu[hidden]{display:flex;position:static;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 26px;padding:6px 18px;border-bottom:1px solid var(--rule)}
+  #menu a:not(.btn){border:0;padding:8px 0}
+  #menu a:not(.btn):hover{color:var(--link)}
+  #menu .btn{margin:0;padding:6px 16px}
+  main{max-width:1100px;padding-top:32px}
+  .art{max-width:820px}
+  .prose{font-size:1.2rem}
+}
+
+/* Layar sangat lebar */
+@media (min-width:1500px){
+  main{max-width:1280px}
+  .art{max-width:900px}
+}
+
+/* Layar sentuh: tombol lebih mudah diketuk */
+@media (pointer:coarse){
+  .btn,.tabs button,.hbtn button{min-height:44px}
+  .chips a{display:inline-flex;align-items:center;min-height:40px}
+}

@@ -75,41 +75,6 @@ footer{text-align:center;color:var(--mut);padding:30px;font-size:.85rem;border-t
 .stat{border-radius:3px}
 @media(min-width:760px){.feat img{aspect-ratio:3/2}}
 
-:root{--serif:Charter,"Bitstream Charter","Iowan Old Style","Noto Serif",Georgia,serif}
-:root:not([data-theme=dark]){--bg:#fff;--soft:#f3f5f8;--txt:#1b2130;--rule:#e1e5ec}
-
-/* Kepala halaman seperti koran */
-header{background:var(--bg);backdrop-filter:none;border-bottom:3px double var(--ink)}
-.brand{font:700 1.45rem var(--serif);letter-spacing:-.01em}
-.hero{border-bottom:1px solid var(--ink)}
-.hero h1,.art h1,.card h3,main>h1{font-family:var(--serif);letter-spacing:-.015em;text-wrap:balance}
-.hero h1{font-size:clamp(1.9rem,5vw,2.8rem)}
-.hero p{font:italic 1.05rem/1.5 var(--serif)}
-p.card{border:0;border-left:3px solid var(--red);padding:4px 0 4px 14px}
-
-/* Daftar artikel */
-.card h3{font-size:1.22rem;font-weight:700;margin:.2em 0 .3em}
-.card h3 a:hover{color:var(--ink);text-underline-offset:3px}
-.tag{font-size:.85rem}
-.card .muted{font-size:.83rem}
-.feat h3{font-size:clamp(1.6rem,4vw,2.2rem);line-height:1.18}
-@media(max-width:599px){
-  .grid{gap:18px}
-  .card:not(.feat):has(img){display:grid;grid-template-columns:1fr 104px;column-gap:14px;align-content:start}
-  .card:not(.feat):has(img)>*{grid-column:1}
-  .card:not(.feat)>img{grid-column:2;grid-row:1/span 4;width:104px;height:104px;aspect-ratio:1;margin:2px 0 0}
-  .card:not(.feat)>p:not(.muted){display:none}
-}
-
-/* Halaman baca */
-.art h1{font-size:clamp(2rem,6vw,2.9rem);line-height:1.14}
-.art h1+.muted{border-bottom:1px solid var(--rule);padding-bottom:14px}
-.prose{font-family:var(--serif);line-height:1.8}
-.prose h2,.prose h3{font-family:var(--serif);color:var(--ink);line-height:1.3;margin:1.8em 0 .5em}
-.prose a{text-underline-offset:3px;text-decoration-thickness:1px}
-.prose blockquote{border-left:2px solid var(--red);font-style:italic}
-footer{border-top:3px double var(--rule)}
-
 /* Ukuran foto */
 .preview canvas{display:block;max-width:100%;max-height:280px;margin:0 auto}
 .prose img{display:block;margin:1.2em auto;border-radius:2px}
@@ -150,4 +115,50 @@ footer{border-top:3px double var(--rule)}
 @media (pointer:coarse){
   .btn,.tabs button,.hbtn button{min-height:44px}
   .chips a{display:inline-flex;align-items:center;min-height:40px}
+}
+
+/* Rubrik dan menu */
+#rubrik{display:flex;gap:22px;overflow-x:auto;padding:0 18px;border-bottom:1px solid var(--rule);scrollbar-width:none}
+#rubrik a{white-space:nowrap;padding:10px 0 7px;color:var(--ink);text-decoration:none;font-weight:600;font-size:.92rem;border-bottom:3px solid transparent}
+#rubrik a.on{border-color:var(--red)}
+#menu h2{font:700 1.1rem var(--serif);color:var(--ink);margin:18px 0 0;border-bottom:2px solid var(--ink)}
+#menu .rub{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}
+
+/* Beranda */
+.front h2,.baca h2{font:700 1.2rem var(--serif);color:var(--ink);border-bottom:2px solid var(--ink);padding-bottom:4px;margin:24px 0 16px}
+.news .card{margin-bottom:18px}
+.news .card:not(.feat):has(img){display:grid;grid-template-columns:1fr 104px;column-gap:14px;align-content:start}
+.news .card:not(.feat):has(img)>*{grid-column:1}
+.news .card:not(.feat)>img{grid-column:2;grid-row:1/span 4;width:100%;aspect-ratio:1;margin:2px 0 0}
+.news .card:not(.feat)>p:not(.muted){display:none}
+.news .feat{display:block}
+.news .feat img{aspect-ratio:16/9}
+.populer ol{margin:0;padding:0;list-style:none;counter-reset:n}
+.populer li{counter-increment:n;display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.populer li::before{content:counter(n);font:700 1.6rem/1 var(--serif);color:var(--red);min-width:18px}
+.populer a,.baca a{color:var(--ink);text-decoration:none;font:600 1rem/1.4 var(--serif)}
+.baca a{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}
+@media(min-width:900px){
+  #rubrik{justify-content:center}
+  #menu h2,#menu .rub{display:none}
+  #menu .sec{display:contents}
+  #menu .rub{display:none}
+  .front{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:44px}
+  .news .card:not(.feat):has(img){grid-template-columns:1fr 180px}
+  .news .card:not(.feat)>img{aspect-ratio:3/2}
+  .news .card:not(.feat)>p:not(.muted){display:block}
+}
+
+/* Perapian */
+.card h3,.card .ringkas{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.card h3{-webkit-line-clamp:3}
+.card .ringkas{-webkit-line-clamp:2;margin:0 0 4px;color:var(--mut)}
+.card .tag{display:block}
+.news .card:not(.feat)>.ringkas{display:none}
+.news .card:last-child{border-bottom:0}
+.baca{margin-top:32px}
+#menu .sec:not(.rub) a:last-child{border-bottom:0}
+@media(min-width:900px){
+  .news .card:not(.feat)>.ringkas{display:-webkit-box}
+  #menu,#menu[hidden]{justify-content:flex-end;font-size:.9rem}
 }

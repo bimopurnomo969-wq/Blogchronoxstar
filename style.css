@@ -61,22 +61,34 @@ td .btn{padding:4px 10px;font-size:.85rem;margin:0 4px 4px 0}
 footer{text-align:center;color:var(--mut);padding:30px;font-size:.85rem;border-top:1px solid var(--rule)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
-/* v2 */
-header{background:color-mix(in srgb,var(--soft) 85%,transparent);backdrop-filter:blur(10px)}
-.hero{background:linear-gradient(135deg,#1c2b4d,#0a5f94);color:#fff;border-radius:18px;padding:28px 22px}
-.hero h1{color:#fff}.hero p{color:#dbe9f7}.search{border-radius:999px;padding:12px 18px}
-.card{border-radius:16px;transition:transform .2s,box-shadow .2s}
-.card:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0b193022}
-.btn{border-radius:999px;font-weight:600}
-.more{display:block;margin:24px auto}
+/* Gaya editorial: datar, garis tipis, foto konsisten */
+.btn{border-radius:3px;font-weight:600}
+.more{display:block;margin:28px auto}
+.hero{border-bottom:3px solid var(--ink);padding-bottom:14px}
+.search{border-radius:3px}
+.chips{gap:20px}
+.chips a,.chips .on{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:4px 0;color:var(--ink)}
+.chips .on{border-color:var(--red)}
+.grid{gap:32px 28px}
+.card{background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:0 0 18px}
+.card img{aspect-ratio:3/2;border-radius:2px;margin-bottom:6px}
+.stat{border-radius:3px}
+@media(min-width:760px){.feat img{aspect-ratio:3/2}}
+
+/* Ukuran foto */
+.preview canvas{display:block;max-width:100%;max-height:280px;margin:0 auto}
+.prose img{display:block;margin:1.2em auto;border-radius:2px}
+.prose img[src$="#sedang"]{width:70%}
+.prose img[src$="#kecil"]{width:42%}
+@media(max-width:599px){.prose img[src$="#sedang"]{width:88%}.prose img[src$="#kecil"]{width:62%}}
 
 /* Menyesuaikan perangkat */
-.cover{object-fit:contain;height:auto;max-height:75vh}
+.cover{display:block;width:auto;max-width:100%;height:auto;max-height:70vh;margin:12px auto 20px;border-radius:2px}
 
 /* HP */
 @media (max-width:599px){
   main{padding:16px 14px 48px}
-  .hero{padding:20px 16px;border-radius:14px}
+  .hero{padding-bottom:12px}
   .prose{font-size:1.05rem;line-height:1.8}
   .box .btn{width:100%}
 }

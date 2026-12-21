@@ -79,7 +79,7 @@ async function home(cat) {
   si.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { term = si.value.replace(/[%_\\,()*]/g, ' ').trim(); load(ord); }, 300); };
   const tabs = el('div', 'tabs'), list = el('div', 'grid');
   app.append(hero, tabs, list);
-  if (!c) sb.from('settings').select('value').eq('key', 'pengumuman').maybeSingle().then(({ data }) => { if (data?.value && hero.isConnected) hero.before(el('p', 'card', '📢 ' + data.value)); });
+  if (!c) sb.from('settings').select('value').eq('key', 'pengumuman').maybeSingle().then(({ data }) => { if (data?.value && hero.isConnected) hero.before(el('p', 'card', data.value)); });
   let seq = 0, from = 0;
   const more = el('button', 'btn out more', 'Muat lebih banyak'); more.onclick = () => load(ord, true);
   async function load(order, add) {
@@ -264,11 +264,27 @@ function bookmarks() {
   s.forEach(x => { if (/^\/[a-z0-9-]+\/[a-z0-9-]+$/.test(x.h)) { const d = el('div', 'cm'); d.append(link(x.t, x.h)); app.append(d); } });
 }
 
-async function upImg(file) {
-  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[file.type];
-  if (!ext || file.size > 2097152) throw new Error('Foto harus JPG/PNG/WebP, maksimal 2 MB.');
-  const path = `${me.id}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await sb.storage.from('covers').upload(path, file, { contentType: file.type });
+const IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+async function shrink(file, ratio) {
+  if (!IMG_TYPES.includes(file.type) || file.size > 10485760) throw new Error('Foto harus JPG, PNG, atau WebP, maksimal 10 MB.');
+  const img = await createImageBitmap(file);
+  let w = img.width, h = img.height, x = 0, y = 0;
+  if (ratio && w / h > ratio) { x = (w - h * ratio) / 2; w = h * ratio; }
+  else if (ratio) { y = (h - w / ratio) / 2; h = w / ratio; }
+  const k = Math.min(1, 1600 / Math.max(w, h)), c = el('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function upImg(file, ratio) {
+  const c = await shrink(file, ratio), make = t => new Promise(r => c.toBlob(r, t, 0.84));
+  let blob = await make('image/webp');
+  if (blob.type !== 'image/webp') blob = await make('image/jpeg');
+  if (blob.size > 2097152) throw new Error('Foto masih terlalu besar. Pilih foto lain.');
+  const path = `${me.id}/${crypto.randomUUID()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+  const { error } = await sb.storage.from('covers').upload(path, blob, { contentType: blob.type });
   if (error) throw new Error('Foto gagal diunggah. Pastikan email sudah dikonfirmasi.');
   return sb.storage.from('covers').getPublicUrl(path).data.publicUrl;
 }
@@ -315,23 +331,32 @@ async function editor(id) {
   const fi = el('input'); fi.type = 'file'; fi.accept = 'image/jpeg,image/png,image/webp';
   const bi = el('input'); bi.type = 'file'; bi.accept = 'image/jpeg,image/png,image/webp';
   const st = el('select'); [['published', 'Terbitkan'], ['pending', 'Menunggu tinjauan'], ['draft', 'Simpan draf']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; st.append(o); });
+  const pick = list => { const x = el('select'); list.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; x.append(o); }); return x; };
+  const shape = pick([['0', 'Asli (tanpa dipotong)'], [String(16 / 9), 'Lebar 16:9'], [String(3 / 2), 'Foto 3:2'], ['1', 'Kotak 1:1']]);
+  const size = pick([['', 'Penuh'], ['#sedang', 'Sedang'], ['#kecil', 'Kecil']]);
+  const view = el('div', 'preview');
+  const preview = async () => {
+    view.replaceChildren(); if (!fi.files[0]) return;
+    try { view.append(await shrink(fi.files[0], Number(shape.value))); } catch (e) { view.textContent = e.message; }
+  };
+  fi.onchange = shape.onchange = preview;
   if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; st.value = post.status; }
   bi.onchange = async () => {
     const fl = bi.files[0]; if (!fl) return;
     msg.className = 'muted'; msg.textContent = 'Mengunggah foto…';
-    try { const u = await upImg(fl), pos = bd.selectionStart ?? bd.value.length; bd.value = bd.value.slice(0, pos) + `\n![Deskripsi foto](${u})\n` + bd.value.slice(pos); msg.textContent = 'Foto disisipkan ke isi artikel.'; }
+    try { const u = await upImg(fl), pos = bd.selectionStart ?? bd.value.length; bd.value = bd.value.slice(0, pos) + `\n![Deskripsi foto](${u}${size.value})\n` + bd.value.slice(pos); msg.textContent = 'Foto disisipkan ke isi artikel.'; }
     catch (e) { msg.className = 'err'; msg.textContent = e.message; }
     bi.value = '';
   };
   f.append(el('h1', null, post ? 'Edit artikel' : admin ? 'Tambah artikel' : 'Kirim artikel'), field('Judul', ti), field('Kategori', ct), field('Ringkasan (maks. 300 karakter)', ex),
-    field('Isi artikel (Markdown: # judul, **tebal**, [teks](url))', bd), field('Sisipkan foto ke isi artikel (JPG/PNG/WebP, maks. 2 MB)', bi),
-    field(post && post.image_url ? 'Ganti foto sampul (kosongkan untuk tetap memakai yang lama)' : 'Foto sampul (JPG/PNG/WebP, maks. 2 MB)', fi));
+    field('Isi artikel (Markdown: # judul, **tebal**, [teks](url))', bd), field('Ukuran foto di isi artikel', size), field('Sisipkan foto ke isi artikel', bi),
+    field(post && post.image_url ? 'Ganti foto sampul (kosongkan untuk tetap memakai yang lama)' : 'Foto sampul', fi), field('Bentuk foto sampul', shape), view);
   if (admin) f.append(field('Status', st)); else f.append(el('p', 'muted', 'Artikel dari member ditinjau admin sebelum terbit.'));
   f.append(el('button', 'btn', post ? 'Simpan perubahan' : admin ? 'Simpan artikel' : 'Kirim untuk ditinjau'), msg);
   f.onsubmit = async ev => {
     ev.preventDefault(); msg.className = 'err'; msg.textContent = '';
     let url = post ? post.image_url : null;
-    if (fi.files[0]) { try { url = await upImg(fi.files[0]); } catch (e) { return msg.textContent = e.message; } }
+    if (fi.files[0]) { try { url = await upImg(fi.files[0], Number(shape.value)); } catch (e) { return msg.textContent = e.message; } }
     const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending' };
     let error;
     if (post) ({ error } = await sb.from('posts').update(base).eq('id', post.id));

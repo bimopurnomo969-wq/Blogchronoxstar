@@ -12,19 +12,19 @@ const get = async q => {
   const j = await r.json(); if (!Array.isArray(j)) throw new Error('Gagal mengambil data: ' + q.split('?')[0]); return j;
 };
 const [rows, allCats] = await Promise.all([
-  get('posts?select=title,slug,excerpt,body,image_url,published_at,categories(slug,name),profiles!posts_author_id_fkey(name)&status=eq.published&order=published_at.desc&limit=500'),
+  get('posts?select=title,slug,excerpt,body,image_url,image_alt,meta_description,theme,updated_at,published_at,categories(slug,name),profiles!posts_author_id_fkey(name)&status=eq.published&order=published_at.desc&limit=500'),
   get('categories?select=slug,name')]);
 const cats = allCats.filter(c => ok(c.slug));
 const posts = rows.filter(p => p.categories && ok(p.categories.slug) && /^[a-z0-9-]{3,80}$/.test(p.slug));
 const url = p => `${SITE}/${p.categories.slug}/${p.slug}`;
-const cover = p => (p.image_url && p.image_url.startsWith(U + '/storage/v1/object/public/covers/') ? p.image_url : null);
+const cover = p => (/^https:\/\/[^\s"'<>]+$/.test(p.image_url || '') ? p.image_url : null);
 const fmt = d => new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 const jsonld = o => JSON.stringify(o).replace(/</g, '\\u003c');
 const clean = md => sanitizeHtml(marked.parse(md), {
   allowedTags: ['h1', 'h2', 'h3', 'h4', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
   allowedAttributes: { a: ['href', 'title'], img: ['src', 'alt'] }, allowedSchemes: ['https', 'mailto'],
   transformTags: { a: sanitizeHtml.simpleTransform('a', { rel: 'noopener noreferrer nofollow ugc' }) },
-  exclusiveFilter: f => f.tag === 'img' && !(f.attribs.src || '').startsWith(U + '/storage/v1/object/public/covers/')
+  exclusiveFilter: f => f.tag === 'img' && !(f.attribs.src || '').startsWith('https://')
 });
 
 const tpl = readFileSync('index.html', 'utf8');
@@ -51,11 +51,11 @@ const keep = new Set();
 for (const p of posts) {
   mkdirSync(p.categories.slug, { recursive: true });
   const f = `${p.categories.slug}/${p.slug}.html`; keep.add(f);
-  const desc = (p.excerpt || p.body.replace(/[#*_>`\[\]!()]/g, '').replace(/\s+/g, ' ')).slice(0, 160), img = cover(p);
-  const main = `<article><p>${esc(p.categories.name)}</p><h1>${esc(p.title)}</h1><p>${esc(p.profiles?.name || 'Anonim')} · <time datetime="${(p.published_at || '').slice(0, 10)}">${fmt(p.published_at)}</time></p>${img ? `<img class="cover" src="${esc(img)}" alt="${esc(p.title)}" width="1200" height="675">` : ''}<div class="prose">${clean(p.body)}</div></article>`;
+  const desc = (p.meta_description || p.excerpt || p.body.replace(/[#*_>`\[\]!()]/g, '').replace(/\s+/g, ' ')).slice(0, 160), img = cover(p);
+  const main = `<article class="art t-${['koran', 'majalah', 'catatan'].includes(p.theme) ? p.theme : 'default'}"><p>${esc(p.categories.name)}</p><h1>${esc(p.title)}</h1><p>${esc(p.profiles?.name || 'Anonim')} · <time datetime="${(p.published_at || '').slice(0, 10)}">${fmt(p.published_at)}</time></p>${img ? `<img class="cover" src="${esc(img)}" alt="${esc(p.image_alt || p.title)}" width="1200" height="675">` : ''}<div class="prose">${clean(p.body)}</div></article>`;
   writeFileSync(f, page({ title: `${p.title} | ChronoxStar Blog`, desc, canon: url(p), image: img, type: 'article', main,
     ld: jsonld({ '@context': 'https://schema.org', '@graph': [
-      { '@type': 'Article', headline: p.title, description: desc, image: [img || SITE + '/og.png'], datePublished: p.published_at, inLanguage: 'id', mainEntityOfPage: url(p),
+      { '@type': 'Article', headline: p.title, description: desc, image: [img || SITE + '/og.png'], datePublished: p.published_at, dateModified: p.updated_at || p.published_at, inLanguage: 'id', mainEntityOfPage: url(p),
         author: { '@type': 'Person', name: p.profiles?.name || 'Anonim' }, publisher: { '@id': SITE + '/#org' } },
       { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Beranda', item: SITE + '/' }, { '@type': 'ListItem', position: 2, name: p.categories.name, item: `${SITE}/${p.categories.slug}` }, { '@type': 'ListItem', position: 3, name: p.title, item: url(p) }] },
       { '@type': 'Organization', '@id': SITE + '/#org', name: 'ChronoxStar Blog', url: SITE + '/', logo: SITE + '/favicon-512.png' }] }) }));
@@ -64,7 +64,7 @@ for (const c of cats) if (existsSync(c.slug)) for (const f of readdirSync(c.slug
 
 // sitemap, RSS, llms.txt
 const today = new Date().toISOString().slice(0, 10);
-const urls = [[SITE + '/', today], [SITE + '/tentang', ''], ...cats.map(c => [`${SITE}/${c.slug}`, '']), ...posts.map(p => [url(p), (p.published_at || '').slice(0, 10)])];
+const urls = [[SITE + '/', today], [SITE + '/tentang', ''], ...cats.map(c => [`${SITE}/${c.slug}`, '']), ...posts.map(p => [url(p), (p.updated_at || p.published_at || '').slice(0, 10)])];
 writeFileSync('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(([l, d]) => `<url><loc>${esc(l)}</loc>${d ? `<lastmod>${d}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`);
 const items = posts.slice(0, 30).map(p => `<item><title>${esc(p.title)}</title><link>${esc(url(p))}</link><guid>${esc(url(p))}</guid><pubDate>${new Date(p.published_at).toUTCString()}</pubDate><category>${esc(p.categories.name)}</category><description>${esc(p.excerpt)}</description></item>`).join('');
 writeFileSync('rss.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>ChronoxStar Blog</title><link>${SITE}/</link><description>Esai, berita, dan gagasan.</description><language>id</language>${items}</channel></rss>\n`);

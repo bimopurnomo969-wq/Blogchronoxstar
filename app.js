@@ -8,10 +8,10 @@ const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const link = (x, h, c) => { const a = el('a', c, x); a.href = h; a.dataset.l = 1; return a; };
 const fmt = d => d ? new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-const okImg = u => typeof u === 'string' && u.startsWith(SB_URL + '/storage/v1/object/public/covers/');
+const okImg = u => { try { return typeof u === 'string' && new URL(u).protocol === 'https:'; } catch (e) { return false; } };
 const okSeg = s => /^[a-z0-9-]{1,80}$/.test(s);
 const app = $('#app');
-let me = null, cats = [];
+let me = null, cats = [], conf = {};
 const SKINS = [['classic', 'Klasik'], ['manga', 'Manga'], ['brutal', 'Neo-Brutal']];
 const setSkin = k => {
   const h = document.documentElement; h.dataset.skin = k; h.toggleAttribute('data-bold', k !== 'classic');
@@ -30,7 +30,15 @@ DOMPurify.addHook('afterSanitizeAttributes', n => {
 const clean = md => DOMPurify.sanitize(marked.parse(md, { mangle: false, headerIds: false }),
   { FORBID_TAGS: ['style', 'form', 'input', 'iframe'], FORBID_ATTR: ['style'] });
 
-const go = p => { history.pushState(null, '', p); route(); };
+let rid = 0;
+const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
+const go = p => { if (p === location.pathname + location.search) return; history.pushState(null, '', p); route(); };
+async function loadConf() {
+  const { data } = await sb.from('settings').select('key,value');
+  conf = Object.fromEntries((data || []).map(x => [x.key, x.value]));
+  const a = $('#ann'), t = conf.announcement && conf.announcement.on && conf.announcement.text;
+  a.hidden = !t; a.textContent = t || '';
+}
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-l]');
   if (a) { e.preventDefault(); $('#menu').hidden = true; go(a.getAttribute('href')); }
@@ -55,8 +63,12 @@ async function who() {
   const { data: { session } } = await sb.auth.getSession();
   me = null;
   if (session) { const { data } = await sb.from('profiles').select('id,name,role').eq('id', session.user.id).maybeSingle(); me = data; }
+  if (me) { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me.id).eq('status', 'rejected'); me.rej = count || 0; }
   const m = $('#menu'); m.replaceChildren();
-  [['Beranda', '/'], ...cats.map(c => [c.name, '/' + c.slug]), ['Kirim artikel', '/kirim'], ...(me ? [['Artikel saya', '/saya']] : []), ['Tentang', '/tentang']].forEach(([t, h]) => m.append(link(t, h)));
+  const custom = ((conf.menu && conf.menu.items) || []).filter(x => x && /^(\/|https:\/\/)/.test(String(x.h)));
+  const base = custom.length ? custom.map(x => [String(x.t), String(x.h)]) : [['Beranda', '/'], ...cats.map(c => [c.name, '/' + c.slug])];
+  [...base, ['Kirim artikel', '/kirim'], ...(me ? [['Artikel saya' + (me.rej ? ` (${me.rej} ditolak)` : ''), '/saya']] : []), ['Tentang', '/tentang']]
+    .forEach(([t, h]) => m.append(/^https:/.test(h) ? ext(t, h) : link(t, h)));
   if (me && me.role === 'admin') m.append(link('Dasbor admin', '/admin'));
   m.append(skinBox()); setSkin(document.documentElement.dataset.skin || 'classic');
   if (me) {
@@ -80,7 +92,7 @@ async function home(cat) {
   if (cat && !c) return notFound();
   seo(c ? c.name : 'Beranda', c ? `Artikel kategori ${c.name} di ChronoxStar Blog.` : 'ChronoxStar Blog: ruang esai, berita, dan gagasan dari berbagai bidang.');
   app.replaceChildren();
-  let term = '', ord = 'published_at', tm;
+  let term = '', ord = 'published_at', tm, lt = 0;
   const hero = el('section', 'hero'); hero.append(el('h1', null, c ? c.name : 'ChronoxStar Blog'),
     el('p', null, c ? 'Artikel dalam kategori ini.' : 'Esai, berita, dan gagasan. Baca, diskusikan, dan kirim tulisanmu.'));
   const si = el('input', 'search'); si.type = 'search'; si.placeholder = 'Cari artikel…'; si.maxLength = 60; si.setAttribute('aria-label', 'Cari artikel');
@@ -91,12 +103,14 @@ async function home(cat) {
   const tabs = el('div', 'tabs'), list = el('div', 'grid');
   app.append(hero, tabs, list);
   async function load(order) {
+    const t = ++lt;
     list.replaceChildren(el('p', 'muted', 'Memuat…'));
     let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
       .eq('status', 'published').order(order, { ascending: false }).limit(30);
     if (c) q = q.eq('categories.slug', c.slug);
     if (term) q = q.ilike('title', '%' + term + '%');
     const { data, error } = await q;
+    if (t !== lt) return;
     list.replaceChildren();
     if (error) return list.append(el('p', 'err', 'Gagal memuat artikel: ' + error.message + (SB_URL.includes('PROJECT_ID') ? ' (app.js belum diisi kunci Supabase)' : '')));
     if (!data.length) return list.append(el('p', 'muted', 'Belum ada artikel. Jadilah yang pertama menulis.'));
@@ -116,23 +130,25 @@ function notFound() {
 }
 
 async function article(cat, slug) {
+  const my = rid;
   const { data: p } = await sb.from('posts').select('*,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
     .eq('slug', slug).eq('categories.slug', cat).maybeSingle();
+  if (my !== rid) return;
   if (!p) return notFound();
   if (p.status === 'published') sb.rpc('add_view', { pid: p.id });
-  const desc = p.excerpt || p.body.slice(0, 150).replace(/[#*_>`\[\]]/g, '');
+  const desc = p.meta_description || p.excerpt || p.body.slice(0, 150).replace(/[#*_>`\[\]]/g, '');
   seo(p.title, desc, okImg(p.image_url) ? p.image_url : null, {
     '@context': 'https://schema.org', '@type': 'Article', headline: p.title, description: desc,
-    image: okImg(p.image_url) ? [p.image_url] : [SITE + '/og.png'], datePublished: p.published_at,
+    image: okImg(p.image_url) ? [p.image_url] : [SITE + '/og.png'], datePublished: p.published_at, dateModified: p.updated_at || p.published_at,
     author: { '@type': 'Person', name: p.profiles?.name || 'Anonim' },
     publisher: { '@type': 'Organization', name: 'ChronoxStar Blog', logo: { '@type': 'ImageObject', url: SITE + '/favicon-512.png' } },
     mainEntityOfPage: SITE + cpath()
   });
   app.replaceChildren();
-  const w = el('div', 'art');
+  const w = el('div', 'art t-' + (['koran', 'majalah', 'catatan'].includes(p.theme) ? p.theme : 'default'));
   w.append(el('span', 'tag', p.categories.name), el('h1', null, p.title),
     el('p', 'muted', `${p.profiles?.name || 'Anonim'} · ${fmt(p.published_at)} · ${p.views} dibaca · ${Math.max(1, Math.ceil(p.body.split(/\s+/).length / 200))} menit baca`));
-  if (okImg(p.image_url)) { const i = el('img', 'cover'); i.src = p.image_url; i.alt = p.title; w.append(i); }
+  if (okImg(p.image_url)) { const i = el('img', 'cover'); i.src = p.image_url; i.alt = p.image_alt || p.title; w.append(i); }
   const body = el('div', 'prose'); body.innerHTML = clean(p.body); w.append(body);
 
   // like
@@ -142,6 +158,7 @@ async function article(cat, slug) {
   const { count } = await sb.from('likes').select('*', { count: 'exact', head: true }).eq('post_id', p.id); n = count || 0;
   if (me) { const { data } = await sb.from('likes').select('post_id').eq('post_id', p.id).eq('user_id', me.id).maybeSingle(); liked = !!data; }
   draw();
+  if (my !== rid) return;
   lk.onclick = async () => {
     if (!me) return go('/login');
     lk.disabled = true;
@@ -162,22 +179,23 @@ async function article(cat, slug) {
       const d = el('div', 'cm'); d.append(el('strong', null, c.profiles?.name || 'Anonim'), el('span', 'muted', ' · ' + fmt(c.created_at)), el('p', null, c.body));
       if (me && (me.role === 'admin' || me.id === c.user_id)) {
         const x = el('button', 'btn out', 'Hapus');
-        x.onclick = async () => { await sb.from('comments').delete().eq('id', c.id); comments(); };
+        x.onclick = guard(async () => { await sb.from('comments').delete().eq('id', c.id); comments(); });
         d.append(x);
       }
       cw.append(d);
     });
   }
-  if (me) {
+  if (conf.comments && conf.comments.on === false) cw.append(el('p', 'muted', 'Komentar sedang dinonaktifkan.'));
+  else if (me) {
     const f = el('form', 'box'), t = el('textarea'), e = el('p', 'err');
     t.maxLength = 1000; t.required = true; t.placeholder = 'Tulis komentar…';
     f.append(t, el('button', 'btn', 'Kirim komentar'), e);
-    f.onsubmit = async ev => {
+    f.onsubmit = guard(async ev => {
       ev.preventDefault(); e.textContent = '';
       const { error } = await sb.from('comments').insert({ post_id: p.id, body: t.value.trim() });
       if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : 'Komentar gagal dikirim.';
       else { t.value = ''; comments(); }
-    };
+    });
     cw.append(f);
   } else cw.append(link('Masuk untuk berkomentar', '/login', 'btn out'));
   w.append(cw); app.append(w); comments();
@@ -203,17 +221,17 @@ function auth() {
   const tok = captcha(f);
   const bi = el('button', 'btn', 'Masuk'), bu = el('button', 'btn out', 'Daftar'); bi.type = bu.type = 'button';
   f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, msg);
-  const run = async fn => {
+  const run = guard(async fn => {
     msg.className = 'err'; msg.textContent = '';
     const captchaToken = tok();
     const { error } = await fn(captchaToken);
-    if (error) { msg.textContent = /confirm/i.test(error.message) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : 'Gagal: periksa email, kata sandi, dan verifikasi.'; if (window.turnstile) turnstile.reset(); return false; }
+    if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi CAPTCHA gagal. Matikan CAPTCHA di Supabase atau isi TS_KEY.' : 'Gagal masuk.') + ' (' + m + ')'; if (window.turnstile) turnstile.reset(); return false; }
     return true;
-  };
-  bi.onclick = async () => { if (await run(t => sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value, options: { captchaToken: t } }))) { await who(); go('/'); } };
+  });
+  bi.onclick = async () => { if (await run(t => sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value, options: { captchaToken: t } }))) { await who(); if (!me) { msg.className = 'err'; msg.textContent = 'Berhasil masuk, tetapi profil akunmu belum ada di database. Jalankan skrip pembuat profil di SQL Editor.'; return; } go('/'); } };
   bu.onclick = async () => {
     if (!em.checkValidity() || !pw.checkValidity()) return em.reportValidity() && pw.reportValidity();
-    if (await run(t => sb.auth.signUp({ email: em.value.trim(), password: pw.value, options: { data: { name: nm.value.trim() }, captchaToken: t, emailRedirectTo: SITE + '/' } })))
+    if (await run(t => sb.auth.signUp({ email: em.value.trim(), password: pw.value, options: { data: { name: nm.value.trim() }, captchaToken: t, emailRedirectTo: location.origin + '/verifikasi' } })))
     { msg.className = 'ok'; msg.textContent = 'Berhasil. Kami mengirim email konfirmasi. Klik tautannya dulu, baru bisa masuk dan menulis.'; }
   };
   app.append(f);
@@ -262,18 +280,19 @@ async function mine() {
   if (!me) return go('/login');
   seo('Artikel saya', 'Daftar artikelmu.'); noidx();
   app.replaceChildren(); app.append(el('h1', null, 'Artikel saya'), link('Tulis artikel baru', '/kirim', 'btn'));
-  const { data, error } = await sb.from('posts').select('id,title,slug,status,views,categories(slug)').eq('author_id', me.id).order('created_at', { ascending: false });
+  const { data, error } = await sb.from('posts').select('id,title,slug,status,views,review_note,categories(slug)').eq('author_id', me.id).order('created_at', { ascending: false });
   if (error) return app.append(el('p', 'err', 'Gagal memuat.'));
   if (!data.length) return app.append(el('p', 'muted', 'Belum ada artikel.'));
-  const lbl = { published: 'Terbit', pending: 'Menunggu tinjauan admin', draft: 'Draf' };
+  const lbl = { published: 'Terbit', pending: 'Menunggu tinjauan admin', draft: 'Draf', rejected: 'Ditolak admin' };
   data.forEach(p => {
     const d = el('div', 'cm'), t = el('strong');
     if (p.status === 'published') t.append(link(p.title, `/${p.categories.slug}/${p.slug}`)); else t.textContent = p.title;
     d.append(t, el('p', 'muted', `${lbl[p.status]} · ${p.views} dibaca`));
+    if (p.status === 'rejected') d.append(el('p', 'err', 'Alasan penolakan: ' + (p.review_note || 'tidak dicantumkan') + '. Perbaiki lewat Edit lalu kirim ulang.'));
     if (p.status !== 'published') {
       const e = el('button', 'btn out', 'Edit'), x = el('button', 'btn out', 'Hapus');
       e.onclick = () => go('/kirim/' + p.id);
-      x.onclick = async () => { if (confirm('Hapus artikel ini?')) { await sb.from('posts').delete().eq('id', p.id); mine(); } };
+      x.onclick = guard(async () => { if (confirm('Hapus artikel ini?')) { await sb.from('posts').delete().eq('id', p.id); mine(); } });
       d.append(e, ' ', x);
     }
     app.append(d);
@@ -296,7 +315,24 @@ async function editor(id) {
   const fi = el('input'); fi.type = 'file'; fi.accept = 'image/*';
   const bi = el('input'); bi.type = 'file'; bi.accept = 'image/*';
   const st = el('select'); [['published', 'Terbitkan'], ['draft', 'Simpan draf']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; st.append(o); });
-  if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; st.value = post.status === 'draft' ? 'draft' : 'published'; }
+  const kw = el('input'); kw.maxLength = 60;
+  const mdesc = el('textarea'); mdesc.maxLength = 170;
+  const ia = el('input'); ia.maxLength = 150;
+  const lk = el('input'); lk.type = 'url'; lk.placeholder = 'https://i.ibb.co/…';
+  const th = el('select'); [['default', 'Standar'], ['koran', 'Koran (serif, rapi)'], ['majalah', 'Majalah (judul besar)'], ['catatan', 'Catatan (monospace)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; th.append(o); });
+  const ck = el('ul', 'ck');
+  if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; st.value = post.status === 'draft' ? 'draft' : 'published'; kw.value = post.kw || ''; mdesc.value = post.meta_description || ''; ia.value = post.image_alt || ''; th.value = post.theme || 'default'; }
+  const seoCheck = () => {
+    const k = kw.value.trim().toLowerCase(), t = ti.value.toLowerCase(), d = mdesc.value.toLowerCase(), b = bd.value.toLowerCase();
+    const first = (b.split(/\n\s*\n/).find(x => x.trim() && !/^#/.test(x.trim())) || '').slice(0, 220);
+    const sub = !!k && b.split('\n').some(l => /^#{2,3} /.test(l) && l.includes(k));
+    const rows = [[!!k, 'Kata kunci utama diisi (frasa yang benar-benar dicari orang)'], [!!k && t.includes(k), 'Kata kunci ada di judul'],
+      [ti.value.length >= 30 && ti.value.length <= 65, `Judul 30-65 karakter (sekarang ${ti.value.length})`], [!!k && d.includes(k), 'Kata kunci ada di deskripsi meta'],
+      [mdesc.value.length >= 110 && mdesc.value.length <= 160, `Deskripsi meta 110-160 karakter (sekarang ${mdesc.value.length})`],
+      [!!k && first.includes(k), 'Kata kunci ada di paragraf awal'], [sub, 'Kata kunci ada di subjudul (## ...)'], [!!ia.value.trim(), 'Teks alternatif foto diisi']];
+    ck.replaceChildren(...rows.map(([ok, x]) => el('li', ok ? 'ok' : 'muted', (ok ? '✓ ' : '○ ') + x)));
+  };
+  [ti, kw, mdesc, bd, ia].forEach(x => x.addEventListener('input', seoCheck)); seoCheck();
   const pv = el('img', 'cover'); pv.hidden = true; pv.alt = 'Pratinjau foto sampul';
   if (post && okImg(post.image_url)) { pv.src = post.image_url; pv.hidden = false; }
   fi.onchange = () => { const x = fi.files[0]; if (x) { pv.src = URL.createObjectURL(x); pv.hidden = false; } };
@@ -310,23 +346,27 @@ async function editor(id) {
   f.append(el('h1', null, post ? 'Edit artikel' : admin ? 'Tambah artikel' : 'Kirim artikel'), field('Judul', ti), field('Kategori', ct), field('Ringkasan (maks. 300 karakter)', ex),
     field('Isi artikel (Markdown: # judul, **tebal**, [teks](url))', bd), field('Sisipkan foto ke isi artikel (ukuran disesuaikan otomatis)', bi),
     field(post && post.image_url ? 'Ganti foto sampul (kosongkan untuk tetap memakai yang lama)' : 'Foto sampul (ukuran disesuaikan otomatis)', fi));
-  f.append(pv);
+  lk.addEventListener('change', () => { const u = lk.value.trim(); if (okImg(u)) { pv.src = u; pv.hidden = false; } });
+  f.append(pv, field('Atau tempel link foto sampul (https, mis. dari imgbb)', lk), field('Teks alternatif foto (SEO dan aksesibilitas)', ia),
+    field('Kata kunci utama', kw), field('Deskripsi meta (110-160 karakter, tampil di Google)', mdesc), field('Tema tampilan artikel', th), ck,
+    el('p', 'muted', 'Pakai kata kunci secara alami di judul, subjudul, dan paragraf awal. Jangan diulang berlebihan.'));
   if (admin) f.append(field('Status', st)); else f.append(el('p', 'muted', 'Artikel dari member ditinjau admin sebelum terbit.'));
   f.append(el('button', 'btn', post ? 'Simpan perubahan' : admin ? 'Simpan artikel' : 'Kirim untuk ditinjau'), msg);
-  f.onsubmit = async ev => {
+  f.onsubmit = guard(async ev => {
     ev.preventDefault(); msg.className = 'err'; msg.textContent = '';
     let url = post ? post.image_url : null;
     if (fi.files[0]) { try { url = await upImg(fi.files[0]); } catch (e) { return msg.textContent = e.message; } }
-    const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending' };
+    else if (lk.value.trim()) { url = lk.value.trim(); if (!okImg(url)) return msg.textContent = 'Link foto harus diawali https://'; }
+    const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending', meta_description: mdesc.value.trim() || null, image_alt: ia.value.trim() || null, kw: kw.value.trim() || null, theme: th.value };
     let error;
     if (post) ({ error } = await sb.from('posts').update(base).eq('id', post.id));
     else {
       const slug = (ti.value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'artikel') + '-' + Math.random().toString(36).slice(2, 6);
       ({ error } = await sb.from('posts').insert({ ...base, author_id: me.id, slug }));
     }
-    if (error) return msg.textContent = 'Artikel gagal disimpan: ' + (error.message.includes('Batas') ? 'batas 5 artikel per hari tercapai.' : error.message);
+    if (error) return msg.textContent = 'Artikel gagal disimpan: ' + (error.message.includes('Batas') ? 'batas 5 artikel per hari tercapai.' : error.message.includes('posts_dup') ? 'artikel yang sama sudah ada.' : error.message);
     go(admin ? '/admin' : '/saya');
-  };
+  });
   app.append(f);
 }
 
@@ -351,16 +391,20 @@ async function admin() {
     rows.forEach(c => { const tr = el('tr'); c.forEach(x => { const td = el('td'); if (x instanceof Node) td.append(x); else td.textContent = x; tr.append(td); }); t.append(tr); });
     w.append(t); return w;
   };
-  const btn = (t, fn) => { const b = el('button', 'btn out', t); b.onclick = fn; return b; };
+  const btn = (t, fn) => { const b = el('button', 'btn out', t); b.onclick = guard(async () => { b.disabled = true; try { await fn(); } finally { b.disabled = false; } }); return b; };
   const call = async p => { const { error } = await p; if (error) alert('Gagal: ' + error.message); admin(); };
-  const lbl = { published: 'Terbit', pending: 'Menunggu', draft: 'Draf' };
+  const lbl = { published: 'Terbit', pending: 'Menunggu', draft: 'Draf', rejected: 'Ditolak' };
+  const reject = async p => {
+    const why = prompt('Alasan penolakan (akan dibaca penulis):', ''); if (!why || !why.trim()) return;
+    await call(sb.from('posts').update({ status: 'rejected', review_note: why.trim().slice(0, 300) }).eq('id', p.id));
+  };
   const views = {
     Artikel: () => table(['Judul', 'Penulis', 'Status', 'Dibaca', 'Aksi'], posts.map(p => {
       const a = el('span');
-      a.append(btn('Edit', () => go('/kirim/' + p.id)), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
+      a.append(btn('Edit', () => go('/kirim/' + p.id)), ...(p.status === 'pending' ? [btn('Tolak', () => reject(p))] : []), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
         btn('Hapus', async () => {
           if (!confirm('Hapus artikel ini permanen?')) return;
-          if (okImg(p.image_url)) await sb.storage.from('covers').remove([p.image_url.split('/covers/')[1]]);
+          if ((p.image_url || '').includes('/storage/v1/object/public/covers/')) await sb.storage.from('covers').remove([p.image_url.split('/covers/')[1]]);
           call(sb.from('posts').delete().eq('id', p.id));
         }));
       return [link(p.title, `/${p.categories.slug}/${p.slug}`), p.profiles?.name || '-', lbl[p.status], String(p.views), a];
@@ -371,7 +415,27 @@ async function admin() {
         btn('Hapus akun', () => { if (confirm('Hapus akun beserta semua artikel dan komentarnya?')) call(sb.rpc('admin_delete_user', { uid: u.id })); }));
       return [u.name, u.email, fmt(u.created_at), u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('id-ID') : '-', `${u.posts} artikel, ${u.comments} komentar`, u.role === 'admin' ? 'Admin' : u.blocked ? 'Diblokir' : 'Aktif', a];
     })),
-    Aktivitas: () => table(['Waktu', 'Pelaku', 'Aksi', 'Detail'], acts.map(a => [new Date(a.created_at).toLocaleString('id-ID'), names[a.user_id] || '-', a.action, a.detail || '']))
+    Aktivitas: () => {
+      const w = el('div');
+      w.append(btn('Hapus semua log', async () => { if (confirm('Hapus semua log aktivitas?')) await call(sb.from('activity').delete().gt('id', 0)); }),
+        table(['Waktu', 'Pelaku', 'Aksi', 'Detail', ''], acts.map(a => [new Date(a.created_at).toLocaleString('id-ID'), names[a.user_id] || '-', a.action, a.detail || '', btn('Hapus', () => call(sb.from('activity').delete().eq('id', a.id)))])));
+      return w;
+    },
+    Pengaturan: () => {
+      const w = el('div', 'box'), an = el('textarea'), ao = el('input'), co = el('input'), cp = el('input'), mn = el('textarea'), sv = el('button', 'btn', 'Simpan pengaturan'), ms = el('p', 'ok');
+      an.maxLength = 200; an.value = (conf.announcement && conf.announcement.text) || ''; ao.type = 'checkbox'; ao.checked = !!(conf.announcement && conf.announcement.on);
+      co.type = 'checkbox'; co.checked = !(conf.comments && conf.comments.on === false); cp.type = 'number'; cp.min = 1; cp.max = 20; cp.value = (conf.comments && conf.comments.per_min) || 3;
+      mn.value = ((conf.menu && conf.menu.items) || []).map(x => x.t + ' | ' + x.h).join('\n');
+      w.append(field('Pengumuman (tampil di atas semua halaman)', an), field('Tampilkan pengumuman', ao), field('Komentar aktif', co), field('Batas komentar per menit (per akun)', cp),
+        field('Menu utama, satu baris: Label | /alamat (kosongkan untuk bawaan)', mn), sv, ms);
+      sv.onclick = guard(async () => {
+        const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && (h.startsWith('/') || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
+        const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }]);
+        ms.className = error ? 'err' : 'ok'; ms.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.';
+        if (!error) { await loadConf(); await who(); }
+      });
+      return w;
+    }
   };
   Object.keys(views).forEach((k, i) => {
     const b = el('button', i ? '' : 'on', k);
@@ -381,8 +445,18 @@ async function admin() {
   pane.append(views.Artikel());
 }
 
+function verified() {
+  seo('Verifikasi email', 'Status konfirmasi email akun.'); noidx();
+  app.replaceChildren();
+  const bad = /error/i.test(location.hash), w = el('div', 'box');
+  w.append(el('h1', null, bad ? 'Tautan tidak berlaku' : 'Email terkonfirmasi'),
+    el('p', bad ? 'err' : 'ok', bad ? 'Tautan sudah kedaluwarsa atau pernah dipakai. Coba masuk, atau daftar ulang untuk mendapat tautan baru.' : 'Akunmu aktif. Silakan masuk untuk menulis dan berkomentar.'),
+    link(me ? 'Ke beranda' : 'Masuk sekarang', me ? '/' : '/login', 'btn'));
+  app.append(w);
+}
+
 async function route() {
-  scrollTo(0, 0);
+  rid++; scrollTo(0, 0);
   if (location.pathname.startsWith('/index.php')) history.replaceState(null, '', cpath() + location.search);
   const seg = location.pathname.replace(/^\/index\.php/, '').split('/').filter(Boolean), [a, b] = seg;
   if (!seg.length) return home();
@@ -392,6 +466,7 @@ async function route() {
   if (seg.length === 2 && a === 'kirim' && /^[0-9a-f-]{36}$/.test(b)) return editor(b);
   if (seg.length === 1 && a === 'saya') return mine();
   if (seg.length === 1 && a === 'tentang') return about();
+  if (seg.length === 1 && a === 'verifikasi') return verified();
   if (seg.length === 1 && okSeg(a)) return home(a);
   if (seg.length === 2 && okSeg(a) && okSeg(b)) return article(a, b);
   notFound();
@@ -399,7 +474,7 @@ async function route() {
 
 (async () => {
   const { data } = await sb.from('categories').select('id,slug,name').order('name'); cats = data || [];
-  await who(); route();
+  await loadConf(); await who(); route();
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') who(); });
 })();
 

@@ -3,12 +3,12 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
-const SITE = 'https://chronoxstar-dev.my.id', U = process.env.SB_URL, K = process.env.SB_KEY;
-const RESERVED = new Set(['login', 'kirim', 'admin', 'saya', 'tentang', 'reset', 'tersimpan', 'scripts', 'supabase', 'assets', 'node_modules']);
+const SITE = 'https://chronoxstarblog.my.id', U = process.env.SB_URL, K = process.env.SB_KEY;
+const RESERVED = new Set(['login', 'kirim', 'admin', 'saya', 'tentang', 'scripts', 'supabase', 'assets', 'node_modules']);
 const esc = s => String(s ?? '').replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
 const ok = s => /^[a-z0-9-]{1,80}$/.test(s) && !RESERVED.has(s);
 const get = async q => {
-  const r = await fetch(`${U}/rest/v1/${q}`, { headers: { apikey: K } });
+  const r = await fetch(`${U}/rest/v1/${q}`, { headers: { apikey: K, Authorization: `Bearer ${K}` } });
   const j = await r.json(); if (!Array.isArray(j)) throw new Error('Gagal mengambil data: ' + q.split('?')[0]); return j;
 };
 const [rows, allCats] = await Promise.all([

@@ -92,13 +92,13 @@ async function home(cat) {
   app.append(hero, tabs, list);
   async function load(order) {
     list.replaceChildren(el('p', 'muted', 'Memuat…'));
-    let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles(name)')
+    let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
       .eq('status', 'published').order(order, { ascending: false }).limit(30);
     if (c) q = q.eq('categories.slug', c.slug);
     if (term) q = q.ilike('title', '%' + term + '%');
     const { data, error } = await q;
     list.replaceChildren();
-    if (error) return list.append(el('p', 'err', 'Gagal memuat artikel. Muat ulang halaman.'));
+    if (error) return list.append(el('p', 'err', 'Gagal memuat artikel: ' + error.message + (SB_URL.includes('PROJECT_ID') ? ' (app.js belum diisi kunci Supabase)' : '')));
     if (!data.length) return list.append(el('p', 'muted', 'Belum ada artikel. Jadilah yang pertama menulis.'));
     data.forEach((p, i) => { const k = card(p); if (!i && !term && order === 'published_at') k.classList.add('feat'); list.append(k); });
   }
@@ -116,7 +116,7 @@ function notFound() {
 }
 
 async function article(cat, slug) {
-  const { data: p } = await sb.from('posts').select('*,categories!inner(slug,name),profiles(name)')
+  const { data: p } = await sb.from('posts').select('*,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
     .eq('slug', slug).eq('categories.slug', cat).maybeSingle();
   if (!p) return notFound();
   if (p.status === 'published') sb.rpc('add_view', { pid: p.id });
@@ -157,7 +157,7 @@ async function article(cat, slug) {
   const cw = el('section'); cw.append(el('h2', null, 'Komentar'));
   async function comments() {
     cw.querySelectorAll('.cm').forEach(x => x.remove());
-    const { data } = await sb.from('comments').select('id,body,created_at,user_id,profiles(name)').eq('post_id', p.id).order('created_at');
+    const { data } = await sb.from('comments').select('id,body,created_at,user_id,profiles!comments_user_id_fkey(name)').eq('post_id', p.id).order('created_at');
     (data || []).forEach(c => {
       const d = el('div', 'cm'); d.append(el('strong', null, c.profiles?.name || 'Anonim'), el('span', 'muted', ' · ' + fmt(c.created_at)), el('p', null, c.body));
       if (me && (me.role === 'admin' || me.id === c.user_id)) {
@@ -181,7 +181,7 @@ async function article(cat, slug) {
     cw.append(f);
   } else cw.append(link('Masuk untuk berkomentar', '/login', 'btn out'));
   w.append(cw); app.append(w); comments();
-  const { data: rel } = await sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles(name)')
+  const { data: rel } = await sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
     .eq('status', 'published').eq('categories.slug', cat).neq('id', p.id).order('published_at', { ascending: false }).limit(3);
   if (rel && rel.length) { const rs = el('section'), g = el('div', 'grid'); rs.append(el('h2', null, 'Baca juga')); rel.forEach(x => g.append(card(x))); rs.append(g); w.append(rs); }
 }
@@ -335,7 +335,7 @@ async function admin() {
   seo('Dasbor admin', 'Kelola situs.'); noidx();
   app.replaceChildren(); app.append(el('h1', null, 'Dasbor admin'));
   const [pr, ur, ar] = await Promise.all([
-    sb.from('posts').select('id,title,slug,status,views,image_url,categories(slug),profiles(name)').order('created_at', { ascending: false }).limit(200),
+    sb.from('posts').select('id,title,slug,status,views,image_url,categories(slug),profiles!posts_author_id_fkey(name)').order('created_at', { ascending: false }).limit(200),
     sb.rpc('admin_users'),
     sb.from('activity').select('*').order('created_at', { ascending: false }).limit(100)]);
   if (pr.error || ur.error) return app.append(el('p', 'err', 'Gagal memuat. Pastikan schema.sql terbaru sudah dijalankan.'));

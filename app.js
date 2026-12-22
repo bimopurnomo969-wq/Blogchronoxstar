@@ -32,6 +32,7 @@ const clean = md => DOMPurify.sanitize(marked.parse(md, { mangle: false, headerI
 
 let rid = 0;
 const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
+const vid = () => { try { let v = localStorage.getItem('vid'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('vid', v); } return v; } catch (e) { return ''; } };
 const go = p => { if (p === location.pathname + location.search) return; history.pushState(null, '', p); route(); };
 async function loadCats() {
   let q = await sb.from('categories').select('id,slug,name,sort').order('sort').order('name');
@@ -69,12 +70,13 @@ async function who() {
   me = null;
   if (session) { const { data } = await sb.from('profiles').select('id,name,role').eq('id', session.user.id).maybeSingle(); me = data; }
   if (me) { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me.id).eq('status', 'rejected'); me.rej = count || 0; }
+  if (me && me.role === 'admin') { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'pending'); me.pend = count || 0; }
   const m = $('#menu'); m.replaceChildren();
   const custom = ((conf.menu && conf.menu.items) || []).filter(x => x && /^(\/|https:\/\/)/.test(String(x.h)));
   const base = custom.length ? custom.map(x => [String(x.t), String(x.h)]) : [['Beranda', '/'], ...cats.map(c => [c.name, '/' + c.slug])];
   [...base, ['Kirim artikel', '/kirim'], ...(me ? [['Artikel saya' + (me.rej ? ` (${me.rej} ditolak)` : ''), '/saya']] : []), ['Tentang', '/tentang']]
     .forEach(([t, h]) => m.append(/^https:/.test(h) ? ext(t, h) : link(t, h)));
-  if (me && me.role === 'admin') m.append(link('Dasbor admin', '/admin'));
+  if (me && me.role === 'admin') m.append(link('Dasbor admin' + (me.pend ? ` (${me.pend} menunggu)` : ''), '/admin'));
   m.append(skinBox()); setSkin(document.documentElement.dataset.skin || 'classic');
   if (me) {
     const b = el('button', 'btn out', 'Keluar (' + me.name + ')');
@@ -87,7 +89,7 @@ function card(p) {
   const a = el('article', 'card');
   if (okImg(p.image_url)) { const i = el('img'); i.src = p.image_url; i.alt = p.title; i.loading = 'lazy'; a.append(i); }
   const h = el('h3'); h.append(link(p.title, `/${p.categories.slug}/${p.slug}`));
-  a.append(el('span', 'tag', p.categories.name), h, el('p', 'muted', p.profiles?.name || 'Anonim'),
+  a.append(el('span', 'tag', p.categories.name + (p.pinned ? ' · Disematkan' : '')), h, el('p', 'muted', p.profiles?.name || 'Anonim'),
     el('p', null, p.excerpt || ''), el('p', 'muted', `${p.views} dibaca · ${fmt(p.published_at)}`));
   return a;
 }
@@ -110,8 +112,8 @@ async function home(cat) {
   async function load(order) {
     const t = ++lt;
     list.replaceChildren(el('p', 'muted', 'Memuat…'));
-    let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
-      .eq('status', 'published').order(order, { ascending: false }).limit(30);
+    let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,pinned,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
+      .eq('status', 'published').order('pinned', { ascending: false }).order(order, { ascending: false }).limit(30);
     if (c) q = q.eq('categories.slug', c.slug);
     if (term) q = q.ilike('title', '%' + term + '%');
     const { data, error } = await q;
@@ -140,7 +142,7 @@ async function article(cat, slug) {
     .eq('slug', slug).eq('categories.slug', cat).maybeSingle();
   if (my !== rid) return;
   if (!p) return notFound();
-  if (p.status === 'published') sb.rpc('add_view', { pid: p.id });
+  if (p.status === 'published') sb.rpc('add_view', { pid: p.id, vid: vid() }).then(x => x.error ? sb.rpc('add_view', { pid: p.id }) : x).then(() => { }, () => { });
   const desc = p.meta_description || p.excerpt || p.body.slice(0, 150).replace(/[#*_>`\[\]]/g, '');
   seo(p.title, desc, okImg(p.image_url) ? p.image_url : null, {
     '@context': 'https://schema.org', '@type': 'Article', headline: p.title, description: desc,
@@ -187,6 +189,15 @@ async function article(cat, slug) {
         x.onclick = guard(async () => { await sb.from('comments').delete().eq('id', c.id); comments(); });
         d.append(x);
       }
+      if (me && me.id !== c.user_id) {
+        const rp = el('button', 'btn out', 'Laporkan');
+        rp.onclick = guard(async () => {
+          const why = prompt('Alasan melaporkan (singkat):', ''); if (why === null) return;
+          const { error } = await sb.from('reports').insert({ comment_id: c.id, reason: why.trim().slice(0, 200) || null });
+          rp.textContent = error ? (error.code === '23505' ? 'Sudah dilaporkan' : 'Gagal melapor') : 'Terima kasih'; rp.disabled = true;
+        });
+        d.append(' ', rp);
+      }
       cw.append(d);
     });
   }
@@ -198,7 +209,7 @@ async function article(cat, slug) {
     f.onsubmit = guard(async ev => {
       ev.preventDefault(); e.textContent = '';
       const { error } = await sb.from('comments').insert({ post_id: p.id, body: t.value.trim() });
-      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : 'Komentar gagal dikirim.';
+      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : error.message.includes('diperbolehkan') ? 'Komentar mengandung kata yang tidak diperbolehkan.' : 'Komentar gagal dikirim.';
       else { t.value = ''; comments(); }
     });
     cw.append(f);
@@ -325,8 +336,9 @@ async function editor(id) {
   const ia = el('input'); ia.maxLength = 150;
   const lk = el('input'); lk.type = 'url'; lk.placeholder = 'https://i.ibb.co/…';
   const th = el('select'); [['default', 'Standar'], ['koran', 'Koran (serif, rapi)'], ['majalah', 'Majalah (judul besar)'], ['catatan', 'Catatan (monospace)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; th.append(o); });
-  const ck = el('ul', 'ck');
+  const ck = el('ul', 'ck'), sch = el('input'); sch.type = 'datetime-local';
   if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; st.value = post.status === 'draft' ? 'draft' : 'published'; kw.value = post.kw || ''; mdesc.value = post.meta_description || ''; ia.value = post.image_alt || ''; th.value = post.theme || 'default'; }
+  if (post && post.published_at) { const d = new Date(post.published_at); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); sch.value = d.toISOString().slice(0, 16); }
   const seoCheck = () => {
     const k = kw.value.trim().toLowerCase(), t = ti.value.toLowerCase(), d = mdesc.value.toLowerCase(), b = bd.value.toLowerCase();
     const first = (b.split(/\n\s*\n/).find(x => x.trim() && !/^#/.test(x.trim())) || '').slice(0, 220);
@@ -355,7 +367,7 @@ async function editor(id) {
   f.append(pv, field('Atau tempel link foto sampul (https, mis. dari imgbb)', lk), field('Teks alternatif foto (SEO dan aksesibilitas)', ia),
     field('Kata kunci utama', kw), field('Deskripsi meta (110-160 karakter, tampil di Google)', mdesc), field('Tema tampilan artikel', th), ck,
     el('p', 'muted', 'Pakai kata kunci secara alami di judul, subjudul, dan paragraf awal. Jangan diulang berlebihan.'));
-  if (admin) f.append(field('Status', st)); else f.append(el('p', 'muted', 'Artikel dari member ditinjau admin sebelum terbit.'));
+  if (admin) f.append(field('Status', st), field('Jadwal terbit (opsional; kosongkan = langsung)', sch)); else f.append(el('p', 'muted', 'Artikel dari member ditinjau admin sebelum terbit.'));
   f.append(el('button', 'btn', post ? 'Simpan perubahan' : admin ? 'Simpan artikel' : 'Kirim untuk ditinjau'), msg);
   f.onsubmit = guard(async ev => {
     ev.preventDefault(); msg.className = 'err'; msg.textContent = '';
@@ -363,6 +375,7 @@ async function editor(id) {
     if (fi.files[0]) { try { url = await upImg(fi.files[0]); } catch (e) { return msg.textContent = e.message; } }
     else if (lk.value.trim()) { url = lk.value.trim(); if (!okImg(url)) return msg.textContent = 'Link foto harus diawali https://'; }
     const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending', meta_description: mdesc.value.trim() || null, image_alt: ia.value.trim() || null, kw: kw.value.trim() || null, theme: th.value };
+    if (admin && st.value === 'published' && sch.value) base.published_at = new Date(sch.value).toISOString();
     let error;
     if (post) ({ error } = await sb.from('posts').update(base).eq('id', post.id));
     else {
@@ -380,7 +393,7 @@ async function admin() {
   seo('Dasbor admin', 'Kelola situs.'); noidx();
   app.replaceChildren(); app.append(el('h1', null, 'Dasbor admin'));
   const [pr, ur, ar] = await Promise.all([
-    sb.from('posts').select('id,title,slug,status,views,image_url,categories(slug),profiles!posts_author_id_fkey(name)').order('created_at', { ascending: false }).limit(200),
+    sb.from('posts').select('id,title,slug,status,views,image_url,pinned,published_at,categories(slug),profiles!posts_author_id_fkey(name)').order('created_at', { ascending: false }).limit(200),
     sb.rpc('admin_users'),
     sb.from('activity').select('*').order('created_at', { ascending: false }).limit(100)]);
   if (pr.error || ur.error) return app.append(el('p', 'err', 'Gagal memuat. Pastikan schema.sql terbaru sudah dijalankan.'));
@@ -406,13 +419,13 @@ async function admin() {
   const views = {
     Artikel: () => table(['Judul', 'Penulis', 'Status', 'Dibaca', 'Aksi'], posts.map(p => {
       const a = el('span');
-      a.append(btn('Edit', () => go('/kirim/' + p.id)), ...(p.status === 'pending' ? [btn('Tolak', () => reject(p))] : []), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
+      a.append(btn('Edit', () => go('/kirim/' + p.id)), ...(p.status === 'published' ? [btn(p.pinned ? 'Lepas sematan' : 'Sematkan', () => call(sb.from('posts').update({ pinned: !p.pinned }).eq('id', p.id)))] : []), ...(p.status === 'pending' ? [btn('Tolak', () => reject(p))] : []), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
         btn('Hapus', async () => {
           if (!confirm('Hapus artikel ini permanen?')) return;
           if ((p.image_url || '').includes('/storage/v1/object/public/covers/')) await sb.storage.from('covers').remove([p.image_url.split('/covers/')[1]]);
           call(sb.from('posts').delete().eq('id', p.id));
         }));
-      return [link(p.title, `/${p.categories.slug}/${p.slug}`), p.profiles?.name || '-', lbl[p.status], String(p.views), a];
+      return [link(p.title, `/${p.categories.slug}/${p.slug}`), p.profiles?.name || '-', (p.status === 'published' && p.published_at && new Date(p.published_at) > new Date() ? 'Terjadwal ' + fmt(p.published_at) : lbl[p.status]), String(p.views), a];
     })),
     Pengguna: () => {
       const w = el('div'), q = el('input'), box = el('div');
@@ -460,6 +473,27 @@ async function admin() {
           c.posts ? link(c.posts.title, `/${c.posts.categories.slug}/${c.posts.slug}`) : '-', btn('Hapus', () => call(sb.from('comments').delete().eq('id', c.id)))]))));
       return w;
     },
+    Laporan: () => {
+      const w = el('div'); w.append(el('p', 'muted', 'Memuat…'));
+      sb.from('reports').select('id,reason,created_at,profiles!reports_user_id_fkey(name),comments(id,body,profiles!comments_user_id_fkey(name))').order('created_at', { ascending: false }).limit(50)
+        .then(({ data }) => w.replaceChildren(table(['Waktu', 'Pelapor', 'Komentar', 'Alasan', 'Aksi'], (data || []).map(x => {
+          const a = el('span');
+          a.append(...(x.comments ? [btn('Hapus komentar', () => call(sb.from('comments').delete().eq('id', x.comments.id)))] : []), btn('Abaikan', () => call(sb.from('reports').delete().eq('id', x.id))));
+          return [fmt(x.created_at), (x.profiles && x.profiles.name) || '-', x.comments ? ((x.comments.profiles ? x.comments.profiles.name + ': ' : '') + x.comments.body) : '(sudah dihapus)', x.reason || '-', a];
+        }))));
+      return w;
+    },
+    Statistik: () => {
+      const w = el('div'); w.append(el('p', 'muted', 'Memuat…'));
+      const days = [...Array(14)].map((_, i) => new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10));
+      sb.from('daily_views').select('day,n').gte('day', days[0]).then(({ data }) => {
+        const sum = {}; (data || []).forEach(x => { sum[x.day] = (sum[x.day] || 0) + x.n; });
+        const max = Math.max(1, ...days.map(d => sum[d] || 0)), g = el('div', 'bars');
+        days.forEach(d => { const b = el('div', 'bar'), f = el('span'); f.style.height = Math.round((sum[d] || 0) / max * 100) + '%'; b.title = d + ': ' + (sum[d] || 0); b.append(f, el('small', null, d.slice(8))); g.append(b); });
+        w.replaceChildren(el('p', 'muted', 'Dibaca per hari, 14 hari terakhir (total ' + days.reduce((a, d) => a + (sum[d] || 0), 0) + ')'), g);
+      });
+      return w;
+    },
     Aktivitas: () => {
       const w = el('div');
       w.append(btn('Hapus semua log', async () => { if (confirm('Hapus semua log aktivitas?')) await call(sb.from('activity').delete().gt('id', 0)); }),
@@ -472,19 +506,20 @@ async function admin() {
       co.type = 'checkbox'; co.checked = !(conf.comments && conf.comments.on === false); cp.type = 'number'; cp.min = 1; cp.max = 20; cp.value = (conf.comments && conf.comments.per_min) || 3;
       mn.value = ((conf.menu && conf.menu.items) || []).map(x => x.t + ' | ' + x.h).join('\n');
       const hs = el('input'), hc = el('input'); hs.type = hc.type = 'checkbox'; hs.checked = !(conf.home && conf.home.search === false); hc.checked = !(conf.home && conf.home.chips === false);
+      const bw = el('textarea'); bw.maxLength = 1000; bw.value = ((conf.banned && conf.banned.words) || []).join(', ');
       const csv = (name, head, rows) => {
         const q = v => '"' + String(v == null ? '' : v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""') + '"';
         const a = el('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map(x => x.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
       };
       w.append(field('Pengumuman (tampil di atas semua halaman)', an), field('Tampilkan pengumuman', ao), field('Komentar aktif', co), field('Batas komentar per menit (per akun)', cp),
         field('Menu utama, satu baris: Label | /alamat (kosongkan untuk bawaan)', mn),
-        field('Tampilkan kotak pencarian di beranda', hs), field('Tampilkan tombol kategori di beranda', hc), sv, ms,
+        field('Tampilkan kotak pencarian di beranda', hs), field('Tampilkan tombol kategori di beranda', hc), field('Kata terlarang di komentar (pisahkan dengan koma)', bw), sv, ms,
         el('h2', null, 'Cadangan data'),
         btn('Unduh daftar artikel (CSV)', () => csv('artikel.csv', ['Judul', 'Status', 'Dibaca', 'Penulis'], posts.map(p => [p.title, p.status, p.views, p.profiles && p.profiles.name]))),
         btn('Unduh daftar pengguna (CSV)', () => csv('pengguna.csv', ['Nama', 'Email', 'Daftar', 'Artikel', 'Komentar'], users.map(u => [u.name, u.email, u.created_at, u.posts, u.comments]))));
       sv.onclick = guard(async () => {
         const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && (h.startsWith('/') || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
-        const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }]);
+        const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }, { key: 'banned', value: { words: bw.value.split(',').map(x => x.trim().toLowerCase()).filter(x => x.length >= 2).slice(0, 100) } }]);
         ms.className = error ? 'err' : 'ok'; ms.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.';
         if (!error) { await loadConf(); await who(); }
       });

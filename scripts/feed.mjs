@@ -12,7 +12,7 @@ const get = async q => {
   const j = await r.json(); if (!Array.isArray(j)) throw new Error('Gagal mengambil data: ' + q.split('?')[0]); return j;
 };
 const [rows, allCats] = await Promise.all([
-  get('posts?select=title,slug,excerpt,body,image_url,published_at,categories(slug,name),profiles(name)&status=eq.published&order=published_at.desc&limit=500'),
+  get('posts?select=title,slug,excerpt,body,image_url,published_at,categories(slug,name),profiles!posts_author_id_fkey(name)&status=eq.published&order=published_at.desc&limit=500'),
   get('categories?select=slug,name')]);
 const cats = allCats.filter(c => ok(c.slug));
 const posts = rows.filter(p => p.categories && ok(p.categories.slug) && /^[a-z0-9-]{3,80}$/.test(p.slug));

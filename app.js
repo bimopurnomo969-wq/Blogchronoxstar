@@ -1,4 +1,4 @@
-'use strict';
+use strict';
 // ISI 3 NILAI INI (hanya anon key, JANGAN service_role)
 const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = 'TURNSTILE_SITE_KEY';
 const SITE = 'https://chronoxstarblog.my.id';
@@ -33,6 +33,11 @@ const clean = md => DOMPurify.sanitize(marked.parse(md, { mangle: false, headerI
 let rid = 0;
 const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
 const go = p => { if (p === location.pathname + location.search) return; history.pushState(null, '', p); route(); };
+async function loadCats() {
+  let q = await sb.from('categories').select('id,slug,name,sort').order('sort').order('name');
+  if (q.error) q = await sb.from('categories').select('id,slug,name').order('name');
+  cats = q.data || [];
+}
 async function loadConf() {
   const { data } = await sb.from('settings').select('key,value');
   conf = Object.fromEntries((data || []).map(x => [x.key, x.value]));
@@ -98,7 +103,7 @@ async function home(cat) {
   const si = el('input', 'search'); si.type = 'search'; si.placeholder = 'Cari artikel…'; si.maxLength = 60; si.setAttribute('aria-label', 'Cari artikel');
   const chips = el('nav', 'chips');
   [['Semua', '/'], ...cats.map(x => [x.name, '/' + x.slug])].forEach(([t, h]) => { const a = link(t, h); if (h === (c ? '/' + c.slug : '/')) a.className = 'on'; chips.append(a); });
-  hero.append(si, chips);
+  hero.append(...(conf.home && conf.home.search === false ? [] : [si]), ...(conf.home && conf.home.chips === false ? [] : [chips]));
   si.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { term = si.value.replace(/[%_\\,()*]/g, ' ').trim(); load(ord); }, 300); };
   const tabs = el('div', 'tabs'), list = el('div', 'grid');
   app.append(hero, tabs, list);
@@ -193,7 +198,7 @@ async function article(cat, slug) {
     f.onsubmit = guard(async ev => {
       ev.preventDefault(); e.textContent = '';
       const { error } = await sb.from('comments').insert({ post_id: p.id, body: t.value.trim() });
-      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : 'Komentar gagal dikirim.';
+      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : 'Komentar gagal dikirim.';
       else { t.value = ''; comments(); }
     });
     cw.append(f);
@@ -379,7 +384,7 @@ async function admin() {
     sb.rpc('admin_users'),
     sb.from('activity').select('*').order('created_at', { ascending: false }).limit(100)]);
   if (pr.error || ur.error) return app.append(el('p', 'err', 'Gagal memuat. Pastikan schema.sql terbaru sudah dijalankan.'));
-  const posts = pr.data, users = ur.data, acts = ar.data || [], names = {};
+  const posts = pr.data.slice().sort((a, b) => (b.status === 'pending') - (a.status === 'pending')), users = ur.data, acts = ar.data || [], names = {};
   users.forEach(u => names[u.id] = u.name);
   const st = el('div', 'stats');
   [['Artikel', posts.length], ['Menunggu', posts.filter(p => p.status === 'pending').length], ['Dibaca', posts.reduce((a, p) => a + p.views, 0)], ['Pengguna', users.length]]
@@ -392,7 +397,7 @@ async function admin() {
     w.append(t); return w;
   };
   const btn = (t, fn) => { const b = el('button', 'btn out', t); b.onclick = guard(async () => { b.disabled = true; try { await fn(); } finally { b.disabled = false; } }); return b; };
-  const call = async p => { const { error } = await p; if (error) alert('Gagal: ' + error.message); admin(); };
+  const call = async p => { const { error } = await p; if (error) alert('Gagal: ' + (error.code === '23503' ? 'kategori masih dipakai artikel. Pindahkan artikelnya dulu.' : error.message)); await loadCats(); await who(); admin(); };
   const lbl = { published: 'Terbit', pending: 'Menunggu', draft: 'Draf', rejected: 'Ditolak' };
   const reject = async p => {
     const why = prompt('Alasan penolakan (akan dibaca penulis):', ''); if (!why || !why.trim()) return;
@@ -409,12 +414,52 @@ async function admin() {
         }));
       return [link(p.title, `/${p.categories.slug}/${p.slug}`), p.profiles?.name || '-', lbl[p.status], String(p.views), a];
     })),
-    Pengguna: () => table(['Nama', 'Email', 'Daftar', 'Login terakhir', 'Aktivitas', 'Status', 'Aksi'], users.map(u => {
-      const a = el('span');
-      if (u.role !== 'admin') a.append(btn(u.blocked ? 'Buka blokir' : 'Blokir', () => call(sb.rpc('admin_block', { uid: u.id, b: !u.blocked }))),
-        btn('Hapus akun', () => { if (confirm('Hapus akun beserta semua artikel dan komentarnya?')) call(sb.rpc('admin_delete_user', { uid: u.id })); }));
-      return [u.name, u.email, fmt(u.created_at), u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('id-ID') : '-', `${u.posts} artikel, ${u.comments} komentar`, u.role === 'admin' ? 'Admin' : u.blocked ? 'Diblokir' : 'Aktif', a];
-    })),
+    Pengguna: () => {
+      const w = el('div'), q = el('input'), box = el('div');
+      q.type = 'search'; q.placeholder = 'Cari nama atau email…'; q.maxLength = 60;
+      const draw = () => {
+        const k = q.value.trim().toLowerCase();
+        box.replaceChildren(table(['Nama', 'Email', 'Daftar', 'Login terakhir', 'Aktivitas', 'Status', 'Aksi'], users.filter(u => !k || (u.name + ' ' + u.email).toLowerCase().includes(k)).map(u => {
+          const a = el('span'), muted = u.mute_until && new Date(u.mute_until) > new Date();
+          if (u.role !== 'admin') a.append(btn(u.blocked ? 'Buka blokir' : 'Blokir', () => call(sb.rpc('admin_block', { uid: u.id, b: !u.blocked }))),
+            btn(muted ? 'Buka batas komentar' : 'Batasi komentar', async () => {
+              let d = 0;
+              if (!muted) { d = parseInt(prompt('Batasi komentar berapa hari? (isi 9999 untuk permanen)', '7'), 10); if (!d || d < 1) return; }
+              await call(sb.rpc('admin_mute', { uid: u.id, days: d }));
+            }),
+            btn('Hapus akun', () => { if (confirm('Hapus akun beserta semua artikel dan komentarnya?')) return call(sb.rpc('admin_delete_user', { uid: u.id })); }));
+          const status = u.role === 'admin' ? 'Admin' : u.blocked ? 'Diblokir' : muted ? (new Date(u.mute_until).getFullYear() > 2100 ? 'Komentar dibatasi permanen' : 'Komentar dibatasi s/d ' + fmt(u.mute_until)) : 'Aktif';
+          return [u.name, u.email, fmt(u.created_at), u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('id-ID') : '-', `${u.posts} artikel, ${u.comments} komentar`, status, a];
+        })));
+      };
+      q.oninput = draw; draw(); w.append(q, box); return w;
+    },
+    Kategori: () => {
+      const w = el('div', 'box'), rows = el('div');
+      cats.forEach(c => {
+        const d = el('div', 'cm'), nm = el('input'), so = el('input');
+        nm.value = c.name; nm.maxLength = 30; so.type = 'number'; so.value = c.sort || 0;
+        d.append(el('p', 'muted', 'Alamat: /' + c.slug), field('Nama', nm), field('Urutan (kecil tampil lebih dulu)', so),
+          btn('Simpan', () => call(sb.from('categories').update({ name: nm.value.trim() || c.name, sort: +so.value || 0 }).eq('id', c.id))),
+          btn('Hapus', async () => { if (confirm('Hapus kategori ini? Hanya bisa jika tidak ada artikelnya.')) await call(sb.from('categories').delete().eq('id', c.id)); }));
+        rows.append(d);
+      });
+      const nn = el('input'); nn.maxLength = 30; nn.placeholder = 'Nama kategori baru';
+      const add = btn('Tambah kategori', async () => {
+        const name = nn.value.trim(), slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        if (!name || slug.length < 2) return alert('Isi nama kategori dengan huruf atau angka.');
+        await call(sb.from('categories').insert({ name, slug, sort: cats.length + 1 }));
+      });
+      w.append(rows, el('h2', null, 'Tambah kategori'), nn, add, el('p', 'muted', 'Alamat (slug) tidak bisa diubah agar link artikel lama tetap jalan.'));
+      return w;
+    },
+    Komentar: () => {
+      const w = el('div'); w.append(el('p', 'muted', 'Memuat…'));
+      sb.from('comments').select('id,body,created_at,profiles!comments_user_id_fkey(name),posts(title,slug,categories(slug))').order('created_at', { ascending: false }).limit(50)
+        .then(({ data }) => w.replaceChildren(table(['Waktu', 'Penulis', 'Komentar', 'Artikel', ''], (data || []).map(c => [fmt(c.created_at), (c.profiles && c.profiles.name) || '-', c.body,
+          c.posts ? link(c.posts.title, `/${c.posts.categories.slug}/${c.posts.slug}`) : '-', btn('Hapus', () => call(sb.from('comments').delete().eq('id', c.id)))]))));
+      return w;
+    },
     Aktivitas: () => {
       const w = el('div');
       w.append(btn('Hapus semua log', async () => { if (confirm('Hapus semua log aktivitas?')) await call(sb.from('activity').delete().gt('id', 0)); }),
@@ -426,11 +471,20 @@ async function admin() {
       an.maxLength = 200; an.value = (conf.announcement && conf.announcement.text) || ''; ao.type = 'checkbox'; ao.checked = !!(conf.announcement && conf.announcement.on);
       co.type = 'checkbox'; co.checked = !(conf.comments && conf.comments.on === false); cp.type = 'number'; cp.min = 1; cp.max = 20; cp.value = (conf.comments && conf.comments.per_min) || 3;
       mn.value = ((conf.menu && conf.menu.items) || []).map(x => x.t + ' | ' + x.h).join('\n');
+      const hs = el('input'), hc = el('input'); hs.type = hc.type = 'checkbox'; hs.checked = !(conf.home && conf.home.search === false); hc.checked = !(conf.home && conf.home.chips === false);
+      const csv = (name, head, rows) => {
+        const q = v => '"' + String(v == null ? '' : v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""') + '"';
+        const a = el('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map(x => x.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+      };
       w.append(field('Pengumuman (tampil di atas semua halaman)', an), field('Tampilkan pengumuman', ao), field('Komentar aktif', co), field('Batas komentar per menit (per akun)', cp),
-        field('Menu utama, satu baris: Label | /alamat (kosongkan untuk bawaan)', mn), sv, ms);
+        field('Menu utama, satu baris: Label | /alamat (kosongkan untuk bawaan)', mn),
+        field('Tampilkan kotak pencarian di beranda', hs), field('Tampilkan tombol kategori di beranda', hc), sv, ms,
+        el('h2', null, 'Cadangan data'),
+        btn('Unduh daftar artikel (CSV)', () => csv('artikel.csv', ['Judul', 'Status', 'Dibaca', 'Penulis'], posts.map(p => [p.title, p.status, p.views, p.profiles && p.profiles.name]))),
+        btn('Unduh daftar pengguna (CSV)', () => csv('pengguna.csv', ['Nama', 'Email', 'Daftar', 'Artikel', 'Komentar'], users.map(u => [u.name, u.email, u.created_at, u.posts, u.comments]))));
       sv.onclick = guard(async () => {
         const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && (h.startsWith('/') || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
-        const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }]);
+        const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }]);
         ms.className = error ? 'err' : 'ok'; ms.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.';
         if (!error) { await loadConf(); await who(); }
       });
@@ -473,7 +527,7 @@ async function route() {
 }
 
 (async () => {
-  const { data } = await sb.from('categories').select('id,slug,name').order('name'); cats = data || [];
+  await loadCats();
   await loadConf(); await who(); route();
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') who(); });
 })();

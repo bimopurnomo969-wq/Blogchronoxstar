@@ -1,6 +1,6 @@
 'use strict';
 // ISI 3 NILAI INI (hanya anon key, JANGAN service_role)
-const SB_URL = 'https://PROJECT_ID.supabase.co', SB_KEY = 'ANON_PUBLIC_KEY', TS_KEY = 'TURNSTILE_SITE_KEY';
+const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = 'TURNSTILE_SITE_KEY';
 const SITE = 'https://chronoxstarblog.my.id';
 const cpath = () => location.pathname.replace(/^\/index\.php/, '').replace(/(.)\/$/, '$1') || '/';
 const sb = supabase.createClient(SB_URL, SB_KEY);

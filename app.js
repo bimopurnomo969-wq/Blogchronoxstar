@@ -28,7 +28,7 @@ DOMPurify.addHook('afterSanitizeAttributes', n => {
   if (n.tagName === 'A') { n.setAttribute('rel', 'noopener noreferrer nofollow ugc'); n.setAttribute('target', '_blank'); }
 });
 const clean = md => DOMPurify.sanitize(marked.parse(md, { mangle: false, headerIds: false }),
-  { FORBID_TAGS: ['style', 'form', 'input', 'iframe'], FORBID_ATTR: ['style'] });
+  { ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td'], ALLOWED_ATTR: ['href', 'title', 'src', 'alt'], ALLOW_DATA_ATTR: false, ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|\/)/i });
 
 let rid = 0;
 const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
@@ -292,8 +292,8 @@ async function shrink(file) {
   }
   throw new Error('Foto masih terlalu besar setelah diperkecil. Pilih foto lain.');
 }
-async function upImg(file) {
-  const blob = await shrink(file);
+async function upImg(file, pre) {
+  const blob = pre || await shrink(file);
   const path = `${me.id}/${crypto.randomUUID()}.jpg`;
   const { error } = await sb.storage.from('covers').upload(path, blob, { contentType: 'image/jpeg' });
   if (error) throw new Error(/row-level|policy|violates|not allowed/i.test(error.message) ? 'Foto ditolak. Pastikan email sudah dikonfirmasi dan akunmu tidak diblokir.' : 'Foto gagal diunggah: ' + error.message);
@@ -349,11 +349,18 @@ async function editor(id) {
     bd.dispatchEvent(new Event('input'));
   };
   const line = p => { bd.focus(); const a = bd.value.lastIndexOf('\n', bd.selectionStart - 1) + 1; bd.setSelectionRange(a, a); ins(p); };
+  const delImg = () => {
+    const v = bd.value, c = bd.selectionStart, a = v.lastIndexOf('\n', c - 1) + 1; let e = v.indexOf('\n', c); if (e < 0) e = v.length;
+    if (!/!\[[^\]]*\]\([^)]*\)/.test(v.slice(a, e))) return alert('Letakkan kursor pada baris foto yang ingin dihapus.');
+    const z = Math.min(v.length, e + 1); bd.focus(); bd.setSelectionRange(a, z);
+    if (!document.execCommand('delete')) bd.setRangeText('', a, z, 'end');
+    bd.dispatchEvent(new Event('input'));
+  };
   const tools = [['H2', () => line('## ')], ['H3', () => line('### ')], ['B', () => ins('**', '**', 'tebal')], ['I', () => ins('*', '*', 'miring')],
     ['Tautan', () => { const u = prompt('Alamat tautan (https://…):', 'https://'); if (u && /^https?:\/\//.test(u)) ins('[', '](' + u + ')', 'teks tautan'); }],
     ['• Daftar', () => line('- ')], ['1. Daftar', () => line('1. ')], ['Kutipan', () => line('> ')], ['Garis', () => ins('\n\n---\n\n')],
     ['Video', () => { const u = prompt('Tempel link YouTube:', ''), m = u && u.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/); if (m) ins('\n\n{{youtube:' + m[1] + '}}\n\n'); else if (u) alert('Link YouTube tidak dikenali.'); }],
-    ['Foto', () => bi.click()]];
+    ['Foto', () => bi.click()], ['Hapus foto', delImg]];
   tools.forEach(([t, fn]) => { const b = el('button', 'btn out', t); b.type = 'button'; b.onclick = fn; bar.append(b); });
   const tw = el('button', 'on', 'Tulis'), tp = el('button', '', 'Pratinjau'); tw.type = tp.type = 'button'; tabs2.append(tw, tp);
   const show = pvw => {
@@ -411,8 +418,17 @@ async function editor(id) {
     no.onclick = () => { try { localStorage.removeItem(dkey); } catch (e) { } ban.hidden = true; };
   } else ban.hidden = true;
   const pv = el('img', 'cover'); pv.hidden = true; pv.alt = 'Pratinjau foto sampul';
-  if (post && okImg(post.image_url)) { pv.src = post.image_url; pv.hidden = false; }
-  fi.onchange = () => { const x = fi.files[0]; if (x) { pv.src = URL.createObjectURL(x); pv.hidden = false; } };
+  const rmc = el('button', 'btn out', 'Hapus foto sampul'); rmc.type = 'button'; rmc.hidden = true;
+  let coverBlob = null, cleared = false;
+  const setPv = src => { if (src) { pv.src = src; pv.hidden = false; } else { pv.removeAttribute('src'); pv.hidden = true; } rmc.hidden = pv.hidden; };
+  if (post && okImg(post.image_url)) setPv(post.image_url);
+  fi.onchange = async () => {
+    const x = fi.files[0]; coverBlob = null; if (!x) return;
+    msg.className = 'muted'; msg.textContent = 'Memeriksa foto…';
+    try { coverBlob = await shrink(x); cleared = false; lk.value = ''; setPv(URL.createObjectURL(coverBlob)); msg.className = 'ok'; msg.textContent = `Foto siap (${Math.round(coverBlob.size / 1024)} KB).`; }
+    catch (e) { fi.value = ''; msg.className = 'err'; msg.textContent = e.message + ' Foto tidak dipakai, silakan pilih foto lain.'; }
+  };
+  rmc.onclick = () => { fi.value = ''; lk.value = ''; coverBlob = null; cleared = true; setPv(null); msg.className = 'muted'; msg.textContent = 'Foto sampul dihapus. Simpan artikel untuk menerapkan.'; };
   bi.onchange = async () => {
     const fl = bi.files[0]; if (!fl) return;
     msg.className = 'muted'; msg.textContent = 'Mengunggah foto…';
@@ -423,16 +439,16 @@ async function editor(id) {
   f.append(el('h1', null, post ? 'Edit artikel' : admin ? 'Tambah artikel' : 'Kirim artikel'), field('Judul', ti), field('Kategori', ct), field('Ringkasan (maks. 300 karakter)', ex),
     el('strong', null, 'Isi artikel'), edBox,
     field(post && post.image_url ? 'Ganti foto sampul (kosongkan untuk tetap memakai yang lama)' : 'Foto sampul (ukuran disesuaikan otomatis)', fi));
-  lk.addEventListener('change', () => { const u = lk.value.trim(); if (okImg(u)) { pv.src = u; pv.hidden = false; } });
-  f.append(pv, field('Atau tempel link foto sampul (https, mis. dari imgbb)', lk), field('Teks alternatif foto (SEO dan aksesibilitas)', ia),
+  lk.addEventListener('change', () => { const u = lk.value.trim(); if (okImg(u)) { coverBlob = null; fi.value = ''; cleared = false; setPv(u); } else if (!u && !coverBlob) setPv(!cleared && post && okImg(post.image_url) ? post.image_url : null); });
+  f.append(pv, rmc, field('Atau tempel link foto sampul (https, mis. dari imgbb)', lk), field('Teks alternatif foto (SEO dan aksesibilitas)', ia),
     field('Kata kunci utama', kw), field('Deskripsi meta (110-160 karakter, tampil di Google)', mdesc), field('Tema tampilan artikel', th), ck,
     el('p', 'muted', 'Pakai kata kunci secara alami di judul, subjudul, dan paragraf awal. Jangan diulang berlebihan.'));
   if (admin) f.append(field('Status', st), field('Jadwal terbit (opsional; kosongkan = langsung)', sch)); else f.append(el('p', 'muted', 'Artikel dari member ditinjau admin sebelum terbit.'));
   f.append(el('button', 'btn', post ? 'Simpan perubahan' : admin ? 'Simpan artikel' : 'Kirim untuk ditinjau'), msg);
   f.onsubmit = guard(async ev => {
     ev.preventDefault(); msg.className = 'err'; msg.textContent = '';
-    let url = post ? post.image_url : null;
-    if (fi.files[0]) { try { url = await upImg(fi.files[0]); } catch (e) { return msg.textContent = e.message; } }
+    let url = cleared ? null : (post ? post.image_url : null);
+    if (coverBlob) { try { url = await upImg(null, coverBlob); } catch (e) { return msg.textContent = e.message; } }
     else if (lk.value.trim()) { url = lk.value.trim(); if (!okImg(url)) return msg.textContent = 'Link foto harus diawali https://'; }
     const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending', meta_description: mdesc.value.trim() || null, image_alt: ia.value.trim() || null, kw: kw.value.trim() || null, theme: th.value };
     if (admin && st.value === 'published' && sch.value) base.published_at = new Date(sch.value).toISOString();

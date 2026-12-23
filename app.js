@@ -32,6 +32,7 @@ const clean = md => DOMPurify.sanitize(marked.parse(md, { mangle: false, headerI
 
 let rid = 0;
 const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
+const embed = h => h.replace(/<p>\{\{youtube:([A-Za-z0-9_-]{11})\}\}<\/p>/g, '<div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/$1" title="Video YouTube" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>');
 const vid = () => { try { let v = localStorage.getItem('vid'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('vid', v); } return v; } catch (e) { return ''; } };
 const go = p => { if (p === location.pathname + location.search) return; history.pushState(null, '', p); route(); };
 async function loadCats() {
@@ -72,7 +73,7 @@ async function who() {
   if (me) { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me.id).eq('status', 'rejected'); me.rej = count || 0; }
   if (me && me.role === 'admin') { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'pending'); me.pend = count || 0; }
   const m = $('#menu'); m.replaceChildren();
-  const custom = ((conf.menu && conf.menu.items) || []).filter(x => x && /^(\/|https:\/\/)/.test(String(x.h)));
+  const custom = ((conf.menu && conf.menu.items) || []).filter(x => x && /^(\/(?!\/)|https:\/\/)/.test(String(x.h)));
   const base = custom.length ? custom.map(x => [String(x.t), String(x.h)]) : [['Beranda', '/'], ...cats.map(c => [c.name, '/' + c.slug])];
   [...base, ['Kirim artikel', '/kirim'], ...(me ? [['Artikel saya' + (me.rej ? ` (${me.rej} ditolak)` : ''), '/saya']] : []), ['Tentang', '/tentang']]
     .forEach(([t, h]) => m.append(/^https:/.test(h) ? ext(t, h) : link(t, h)));
@@ -156,13 +157,20 @@ async function article(cat, slug) {
   w.append(el('span', 'tag', p.categories.name), el('h1', null, p.title),
     el('p', 'muted', `${p.profiles?.name || 'Anonim'} · ${fmt(p.published_at)} · ${p.views} dibaca · ${Math.max(1, Math.ceil(p.body.split(/\s+/).length / 200))} menit baca`));
   if (okImg(p.image_url)) { const i = el('img', 'cover'); i.src = p.image_url; i.alt = p.image_alt || p.title; w.append(i); }
-  const body = el('div', 'prose'); body.innerHTML = clean(p.body); w.append(body);
+  const body = el('div', 'prose'); body.innerHTML = embed(clean(p.body));
+  const hh = [...body.querySelectorAll('h2,h3')];
+  if (hh.length >= 3) {
+    const det = el('details', 'toc'), ul = el('ul'); det.append(el('summary', null, 'Daftar isi'), ul);
+    hh.forEach((h, i) => { h.id = 'bag-' + i; const li = el('li', h.tagName === 'H3' ? 'sub' : ''), a = el('a', null, h.textContent); a.href = '#bag-' + i; a.onclick = e => { e.preventDefault(); h.scrollIntoView({ behavior: 'smooth' }); }; li.append(a); ul.append(li); });
+    w.append(det);
+  }
+  w.append(body);
 
   // like
   const lk = el('button', 'btn out'), msg = el('p', 'err');
   let liked = false, n = 0;
   const draw = () => { lk.textContent = (liked ? 'Disukai' : 'Suka') + ` (${n})`; lk.className = 'btn' + (liked ? ' liked' : ' out'); };
-  const { count } = await sb.from('likes').select('*', { count: 'exact', head: true }).eq('post_id', p.id); n = count || 0;
+  const lc = await sb.rpc('like_count', { pid: p.id }); n = Number(lc.data) || 0;
   if (me) { const { data } = await sb.from('likes').select('post_id').eq('post_id', p.id).eq('user_id', me.id).maybeSingle(); liked = !!data; }
   draw();
   if (my !== rid) return;
@@ -328,6 +336,49 @@ async function editor(id) {
   const ct = el('select'); cats.forEach(c => { const o = el('option', null, c.name); o.value = c.id; ct.append(o); });
   const ex = el('textarea'); ex.maxLength = 300;
   const bd = el('textarea', 'big'); bd.required = true; bd.maxLength = 50000;
+  // ---- editor teks: toolbar, pratinjau, simpan otomatis, seret-lepas foto
+  const edBox = el('div', 'ed'), ban = el('p', 'ok'), tabs2 = el('div', 'tabs'), bar = el('div', 'tb'), pvBody = el('div', 'ed-pv'), cnt = el('p', 'muted'), auto = el('button', 'btn out', 'Isi ringkasan dan deskripsi dari paragraf awal');
+  const dkey = 'draft:' + (post ? post.id : 'new'); let dirty = false;
+  const getDraft = () => { try { return JSON.parse(localStorage.getItem(dkey) || 'null'); } catch (e) { return null; } };
+  const putDraft = () => { try { localStorage.setItem(dkey, JSON.stringify({ t: ti.value, b: bd.value, e: ex.value, m: mdesc.value, k: kw.value, ts: Date.now() })); } catch (e) { } };
+  const ins = (before, after = '', ph = '') => {
+    bd.focus();
+    const a = bd.selectionStart, b = bd.selectionEnd, sel = bd.value.slice(a, b) || ph, txt = before + sel + after;
+    if (!document.execCommand('insertText', false, txt)) bd.setRangeText(txt, a, b, 'end');
+    bd.setSelectionRange(a + before.length, a + before.length + sel.length);
+    bd.dispatchEvent(new Event('input'));
+  };
+  const line = p => { bd.focus(); const a = bd.value.lastIndexOf('\n', bd.selectionStart - 1) + 1; bd.setSelectionRange(a, a); ins(p); };
+  const tools = [['H2', () => line('## ')], ['H3', () => line('### ')], ['B', () => ins('**', '**', 'tebal')], ['I', () => ins('*', '*', 'miring')],
+    ['Tautan', () => { const u = prompt('Alamat tautan (https://…):', 'https://'); if (u && /^https?:\/\//.test(u)) ins('[', '](' + u + ')', 'teks tautan'); }],
+    ['• Daftar', () => line('- ')], ['1. Daftar', () => line('1. ')], ['Kutipan', () => line('> ')], ['Garis', () => ins('\n\n---\n\n')],
+    ['Video', () => { const u = prompt('Tempel link YouTube:', ''), m = u && u.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/); if (m) ins('\n\n{{youtube:' + m[1] + '}}\n\n'); else if (u) alert('Link YouTube tidak dikenali.'); }],
+    ['Foto', () => bi.click()]];
+  tools.forEach(([t, fn]) => { const b = el('button', 'btn out', t); b.type = 'button'; b.onclick = fn; bar.append(b); });
+  const tw = el('button', 'on', 'Tulis'), tp = el('button', '', 'Pratinjau'); tw.type = tp.type = 'button'; tabs2.append(tw, tp);
+  const show = pvw => {
+    tw.classList.toggle('on', !pvw); tp.classList.toggle('on', !!pvw); bd.hidden = bar.hidden = !!pvw; pvBody.hidden = !pvw;
+    if (pvw) { pvBody.className = 'ed-pv art t-' + th.value; const pr = el('div', 'prose'); pr.innerHTML = embed(clean(bd.value)); pvBody.replaceChildren(el('h1', null, ti.value || 'Judul artikel'), pr); }
+  };
+  tw.onclick = () => show(false); tp.onclick = () => show(true); pvBody.hidden = true; bd.addEventListener('invalid', () => show(false));
+  const upd = () => { const n = bd.value.trim().split(/\s+/).filter(Boolean).length; cnt.textContent = `${n} kata · ±${Math.max(1, Math.ceil(n / 200))} menit baca · ${bd.value.length}/50000 karakter`; };
+  auto.type = 'button';
+  auto.onclick = () => {
+    const p = (bd.value.split(/\n\s*\n/).find(x => x.trim() && !/^(#|!|\{\{|>|-|\d+\.)/.test(x.trim())) || '').replace(/[*_`>#\[\]]|\(https?:[^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+    if (!p) return; if (!ex.value) ex.value = p.slice(0, 280); if (!mdesc.value) mdesc.value = p.slice(0, 155); seoCheck();
+  };
+  const dropImg = async file => {
+    msg.className = 'muted'; msg.textContent = 'Mengunggah foto…';
+    try { const u = await upImg(file); ins('\n![Deskripsi foto](' + u + ')\n'); msg.textContent = 'Foto disisipkan. Ganti "Deskripsi foto" dengan penjelasan singkat.'; }
+    catch (e) { msg.className = 'err'; msg.textContent = e.message; }
+  };
+  bd.addEventListener('drop', e => { const x = e.dataTransfer && e.dataTransfer.files[0]; if (x && x.type.startsWith('image/')) { e.preventDefault(); dropImg(x); } });
+  bd.addEventListener('paste', e => { const x = e.clipboardData && [...e.clipboardData.files][0]; if (x && x.type.startsWith('image/')) { e.preventDefault(); dropImg(x); } });
+  bd.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey)) return; const k = e.key.toLowerCase();
+    if (k === 'b') { e.preventDefault(); ins('**', '**', 'tebal'); } else if (k === 'i') { e.preventDefault(); ins('*', '*', 'miring'); } else if (k === 'k') { e.preventDefault(); tools[4][1](); }
+  });
+  edBox.append(ban, tabs2, bar, bd, pvBody, cnt, auto, el('p', 'muted', 'Tips: tekan Ctrl+B, Ctrl+I, atau Ctrl+K. Seret foto ke kotak tulis atau tempel dari clipboard. Draf tersimpan otomatis di perangkat ini.'));
   const fi = el('input'); fi.type = 'file'; fi.accept = 'image/*';
   const bi = el('input'); bi.type = 'file'; bi.accept = 'image/*';
   const st = el('select'); [['published', 'Terbitkan'], ['draft', 'Simpan draf']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; st.append(o); });
@@ -350,18 +401,27 @@ async function editor(id) {
     ck.replaceChildren(...rows.map(([ok, x]) => el('li', ok ? 'ok' : 'muted', (ok ? '✓ ' : '○ ') + x)));
   };
   [ti, kw, mdesc, bd, ia].forEach(x => x.addEventListener('input', seoCheck)); seoCheck();
+  bd.addEventListener('input', upd); upd();
+  let tt; [ti, bd, ex, mdesc, kw].forEach(x => x.addEventListener('input', () => { dirty = true; window.onbeforeunload = () => 'Ada perubahan yang belum disimpan.'; clearTimeout(tt); tt = setTimeout(putDraft, 1500); }));
+  const dr = getDraft();
+  if (dr && (dr.b || dr.t) && (dr.b !== bd.value || dr.t !== ti.value)) {
+    const yes = el('button', 'btn', 'Pulihkan'), no = el('button', 'btn out', 'Buang'); yes.type = no.type = 'button';
+    ban.append('Ada draf otomatis yang belum tersimpan (' + new Date(dr.ts).toLocaleString('id-ID') + '). ', yes, ' ', no);
+    yes.onclick = () => { ti.value = dr.t || ''; bd.value = dr.b || ''; ex.value = dr.e || ''; mdesc.value = dr.m || ''; kw.value = dr.k || ''; ban.hidden = true; seoCheck(); upd(); };
+    no.onclick = () => { try { localStorage.removeItem(dkey); } catch (e) { } ban.hidden = true; };
+  } else ban.hidden = true;
   const pv = el('img', 'cover'); pv.hidden = true; pv.alt = 'Pratinjau foto sampul';
   if (post && okImg(post.image_url)) { pv.src = post.image_url; pv.hidden = false; }
   fi.onchange = () => { const x = fi.files[0]; if (x) { pv.src = URL.createObjectURL(x); pv.hidden = false; } };
   bi.onchange = async () => {
     const fl = bi.files[0]; if (!fl) return;
     msg.className = 'muted'; msg.textContent = 'Mengunggah foto…';
-    try { const u = await upImg(fl), pos = bd.selectionStart ?? bd.value.length; bd.value = bd.value.slice(0, pos) + `\n![Deskripsi foto](${u})\n` + bd.value.slice(pos); msg.textContent = 'Foto disisipkan ke isi artikel.'; }
+    try { const u = await upImg(fl), pos = bd.selectionStart ?? bd.value.length; bd.value = bd.value.slice(0, pos) + `\n![Deskripsi foto](${u})\n` + bd.value.slice(pos); msg.textContent = 'Foto disisipkan ke isi artikel.'; bd.dispatchEvent(new Event('input')); }
     catch (e) { msg.className = 'err'; msg.textContent = e.message; }
     bi.value = '';
   };
   f.append(el('h1', null, post ? 'Edit artikel' : admin ? 'Tambah artikel' : 'Kirim artikel'), field('Judul', ti), field('Kategori', ct), field('Ringkasan (maks. 300 karakter)', ex),
-    field('Isi artikel (Markdown: # judul, **tebal**, [teks](url))', bd), field('Sisipkan foto ke isi artikel (ukuran disesuaikan otomatis)', bi),
+    el('strong', null, 'Isi artikel'), edBox,
     field(post && post.image_url ? 'Ganti foto sampul (kosongkan untuk tetap memakai yang lama)' : 'Foto sampul (ukuran disesuaikan otomatis)', fi));
   lk.addEventListener('change', () => { const u = lk.value.trim(); if (okImg(u)) { pv.src = u; pv.hidden = false; } });
   f.append(pv, field('Atau tempel link foto sampul (https, mis. dari imgbb)', lk), field('Teks alternatif foto (SEO dan aksesibilitas)', ia),
@@ -383,6 +443,7 @@ async function editor(id) {
       ({ error } = await sb.from('posts').insert({ ...base, author_id: me.id, slug }));
     }
     if (error) return msg.textContent = 'Artikel gagal disimpan: ' + (error.message.includes('Batas') ? 'batas 5 artikel per hari tercapai.' : error.message.includes('posts_dup') ? 'artikel yang sama sudah ada.' : error.message);
+    dirty = false; window.onbeforeunload = null; try { localStorage.removeItem(dkey); } catch (e) { }
     go(admin ? '/admin' : '/saya');
   });
   app.append(f);
@@ -518,7 +579,7 @@ async function admin() {
         btn('Unduh daftar artikel (CSV)', () => csv('artikel.csv', ['Judul', 'Status', 'Dibaca', 'Penulis'], posts.map(p => [p.title, p.status, p.views, p.profiles && p.profiles.name]))),
         btn('Unduh daftar pengguna (CSV)', () => csv('pengguna.csv', ['Nama', 'Email', 'Daftar', 'Artikel', 'Komentar'], users.map(u => [u.name, u.email, u.created_at, u.posts, u.comments]))));
       sv.onclick = guard(async () => {
-        const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && (h.startsWith('/') || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
+        const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && ((h.startsWith('/') && !h.startsWith('//')) || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
         const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }, { key: 'banned', value: { words: bw.value.split(',').map(x => x.trim().toLowerCase()).filter(x => x.length >= 2).slice(0, 100) } }]);
         ms.className = error ? 'err' : 'ok'; ms.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.';
         if (!error) { await loadConf(); await who(); }
@@ -545,7 +606,7 @@ function verified() {
 }
 
 async function route() {
-  rid++; scrollTo(0, 0);
+  rid++; window.onbeforeunload = null; scrollTo(0, 0);
   if (location.pathname.startsWith('/index.php')) history.replaceState(null, '', cpath() + location.search);
   const seg = location.pathname.replace(/^\/index\.php/, '').split('/').filter(Boolean), [a, b] = seg;
   if (!seg.length) return home();
@@ -562,8 +623,7 @@ async function route() {
 }
 
 (async () => {
-  await loadCats();
-  await loadConf(); await who(); route();
+  await Promise.all([loadCats(), loadConf()]); await who(); route();
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') who(); });
 })();
 

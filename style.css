@@ -137,3 +137,7 @@ html .skin .btn.on{outline:3px solid var(--link)}
 .toc ul{margin:6px 0;padding-left:18px}
 .toc .sub{margin-left:14px;list-style:circle}
 [data-bold] .toc{border:var(--bw) solid var(--ink);border-radius:var(--rad)}
+
+.author{border:1px solid var(--rule);border-radius:8px;padding:10px 14px;margin:18px 0;background:var(--card)}
+.author p{margin:.3em 0 0}
+[data-bold] .author{border:var(--bw) solid var(--ink);border-radius:var(--rad)}

@@ -1,0 +1,109 @@
+{
+ "privasi": {
+  "title": "Kebijakan Privasi",
+  "desc": "Cara ChronoxStar Blog mengumpulkan, memakai, dan melindungi data pengguna.",
+  "blocks": [
+   [
+    "p",
+    "Kebijakan ini menjelaskan data apa yang dikumpulkan ChronoxStar Blog, untuk apa dipakai, dan bagaimana kamu bisa mengendalikannya."
+   ],
+   [
+    "h2",
+    "Data yang kami kumpulkan"
+   ],
+   [
+    "ul",
+    [
+     "Akun: alamat email dan nama tampilan. Kata sandi dikelola dan dienkripsi oleh layanan login (Supabase), sehingga tidak bisa kami baca.",
+     "Konten: artikel, foto, komentar, like, dan laporan yang kamu kirim.",
+     "Jumlah dibaca: alamat IP dan perangkat diubah menjadi kode acak (hash) untuk mencegah hitungan ganda. Alamat IP asli tidak disimpan.",
+     "Penyimpanan di browser: sesi login, pilihan tampilan, dan draf artikel yang belum dikirim."
+    ]
+   ],
+   [
+    "h2",
+    "Untuk apa data dipakai"
+   ],
+   [
+    "ul",
+    [
+     "Menjalankan akun dan menampilkan tulisan.",
+     "Menjaga situs dari spam dan penyalahgunaan.",
+     "Menghitung statistik sederhana, seperti jumlah dibaca."
+    ]
+   ],
+   [
+    "h2",
+    "Pihak ketiga"
+   ],
+   [
+    "ul",
+    [
+     "Supabase: basis data, login, dan penyimpanan foto.",
+     "Cloudflare: hosting, jaringan, dan keamanan.",
+     "YouTube (mode privasi) bila penulis menyematkan video, serta penyedia gambar luar bila penulis memakai tautan foto. Pihak tersebut dapat melihat alamat IP pembaca."
+    ]
+   ],
+   [
+    "h2",
+    "Cookie dan iklan"
+   ],
+   [
+    "p",
+    "Kami tidak memasang cookie iklan dan tidak menjual data pengguna."
+   ],
+   [
+    "h2",
+    "Hak kamu"
+   ],
+   [
+    "p",
+    "Kamu dapat meminta perubahan atau penghapusan akun dan konten lewat halaman Kontak. Admin juga dapat menghapus akun yang melanggar pedoman."
+   ],
+   [
+    "h2",
+    "Perubahan kebijakan"
+   ],
+   [
+    "p",
+    "Kebijakan ini dapat diperbarui sewaktu-waktu. Versi terbaru selalu ada di halaman ini."
+   ]
+  ]
+ },
+ "kontak": {
+  "title": "Kontak",
+  "desc": "Hubungi pengelola ChronoxStar Blog untuk pertanyaan, kerja sama, atau penghapusan akun.",
+  "blocks": [
+   [
+    "p",
+    "Punya pertanyaan, masukan, laporan konten, atau permintaan penghapusan akun? Hubungi kami lewat saluran berikut."
+   ],
+   [
+    "links",
+    [
+     [
+      "WhatsApp: +62 831-8914-1345",
+      "https://wa.me/6283189141345"
+     ],
+     [
+      "Instagram: @chronoxstar",
+      "https://www.instagram.com/chronoxstar/"
+     ]
+    ]
+   ],
+   [
+    "h2",
+    "Pedoman mengirim tulisan"
+   ],
+   [
+    "ul",
+    [
+     "Tulisan orisinal dan menyebut sumber bila mengutip, terutama untuk berita.",
+     "Tidak memuat SARA, ujaran kebencian, atau spam.",
+     "Artikel member ditinjau admin sebelum terbit. Jika ditolak, alasannya tampil di halaman Artikel saya.",
+     "Admin dapat menolak atau menghapus tulisan dan komentar yang melanggar."
+    ]
+   ]
+  ]
+ }
+}

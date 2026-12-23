@@ -27,6 +27,7 @@ const clean = md => sanitizeHtml(marked.parse(md), {
   exclusiveFilter: f => f.tag === 'img' && !(f.attribs.src || '').startsWith('https://')
 });
 
+const ytLink = h => h.replace(/<p>\{\{youtube:([A-Za-z0-9_-]{11})\}\}<\/p>/g, '<p><a href="https://www.youtube.com/watch?v=$1" rel="noopener noreferrer">Tonton video di YouTube</a></p>');
 const tpl = readFileSync('index.html', 'utf8');
 const meta = (n, v) => [new RegExp(`<meta ${n} content="[^"]*">`), () => `<meta ${n} content="${esc(v)}">`];
 const page = t => [
@@ -52,7 +53,7 @@ for (const p of posts) {
   mkdirSync(p.categories.slug, { recursive: true });
   const f = `${p.categories.slug}/${p.slug}.html`; keep.add(f);
   const desc = (p.meta_description || p.excerpt || p.body.replace(/[#*_>`\[\]!()]/g, '').replace(/\s+/g, ' ')).slice(0, 160), img = cover(p);
-  const main = `<article class="art t-${['koran', 'majalah', 'catatan'].includes(p.theme) ? p.theme : 'default'}"><p>${esc(p.categories.name)}</p><h1>${esc(p.title)}</h1><p>${esc(p.profiles?.name || 'Anonim')} · <time datetime="${(p.published_at || '').slice(0, 10)}">${fmt(p.published_at)}</time></p>${img ? `<img class="cover" src="${esc(img)}" alt="${esc(p.image_alt || p.title)}" width="1200" height="675">` : ''}<div class="prose">${clean(p.body)}</div></article>`;
+  const main = `<article class="art t-${['koran', 'majalah', 'catatan'].includes(p.theme) ? p.theme : 'default'}"><p>${esc(p.categories.name)}</p><h1>${esc(p.title)}</h1><p>${esc(p.profiles?.name || 'Anonim')} · <time datetime="${(p.published_at || '').slice(0, 10)}">${fmt(p.published_at)}</time></p>${img ? `<img class="cover" src="${esc(img)}" alt="${esc(p.image_alt || p.title)}" width="1200" height="675">` : ''}<div class="prose">${ytLink(clean(p.body))}</div></article>`;
   writeFileSync(f, page({ title: `${p.title} | ChronoxStar Blog`, desc, canon: url(p), image: img, type: 'article', main,
     ld: jsonld({ '@context': 'https://schema.org', '@graph': [
       { '@type': 'Article', headline: p.title, description: desc, image: [img || SITE + '/og.png'], datePublished: p.published_at, dateModified: p.updated_at || p.published_at, inLanguage: 'id', mainEntityOfPage: url(p),

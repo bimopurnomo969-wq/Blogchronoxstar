@@ -22,7 +22,7 @@ const fmt = d => new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month
 const jsonld = o => JSON.stringify(o).replace(/</g, '\\u003c');
 const clean = md => sanitizeHtml(marked.parse(md), {
   allowedTags: ['h1', 'h2', 'h3', 'h4', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-  allowedAttributes: { a: ['href', 'title'], img: ['src', 'alt'] }, allowedSchemes: ['https', 'mailto'],
+  allowedAttributes: { a: ['href', 'title', 'rel'], img: ['src', 'alt'] }, allowedSchemes: ['https', 'mailto'],
   transformTags: { a: sanitizeHtml.simpleTransform('a', { rel: 'noopener noreferrer nofollow ugc' }) },
   exclusiveFilter: f => f.tag === 'img' && !(f.attribs.src || '').startsWith('https://')
 });

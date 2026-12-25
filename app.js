@@ -42,8 +42,8 @@ async function loadCats() {
   cats = q.data || [];
 }
 async function loadConf() {
-  const { data } = await sb.from('settings').select('key,value');
-  conf = Object.fromEntries((data || []).map(x => [x.key, x.value]));
+  const { data } = await sb.from('site_settings').select('key,value');
+  conf = Object.fromEntries((data || []).map(x => { let v = x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = {}; } } return [x.key, v && typeof v === 'object' ? v : {}]; }));
   const a = $('#ann'), t = conf.announcement && conf.announcement.on && conf.announcement.text;
   a.hidden = !t; a.textContent = t || '';
 }
@@ -220,7 +220,7 @@ async function article(cat, slug) {
       e.textContent = '';
       if (!t.value.trim()) { e.textContent = 'Komentar tidak boleh kosong.'; return; }
       const { error } = await sb.from('comments').insert({ post_id: p.id, body: t.value.trim() });
-      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : error.message.includes('diperbolehkan') ? 'Komentar mengandung kata yang tidak diperbolehkan.' : /sequence/i.test(error.message) ? 'Izin komentar di database belum lengkap. Jalankan upgrade6.sql.' : (error.code === '42501' || /row-level/i.test(error.message)) ? 'Komentar ditolak. Pastikan email sudah dikonfirmasi, akunmu tidak diblokir, dan artikel sudah terbit.' : 'Komentar gagal dikirim (' + error.message.slice(0, 80) + ').';
+      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : error.message.includes('diperbolehkan') ? 'Komentar mengandung kata yang tidak diperbolehkan.' : /sequence/i.test(error.message) ? 'Izin komentar di database belum lengkap. Jalankan upgrade6.sql.' : (error.code === '42501' || /row-level/i.test(error.message)) ? 'Komentar ditolak. Pastikan email sudah dikonfirmasi, akunmu tidak diblokir, dan artikel sudah terbit.' : 'Komentar gagal dikirim (' + (error.code ? error.code + ': ' : '') + error.message.slice(0, 120) + ').';
       else { t.value = ''; comments(); }
     });
     cw.append(f);
@@ -613,7 +613,7 @@ async function admin() {
         btn('Unduh daftar pengguna (CSV)', () => csv('pengguna.csv', ['Nama', 'Email', 'Daftar', 'Artikel', 'Komentar'], users.map(u => [u.name, u.email, u.created_at, u.posts, u.comments]))));
       sv.onclick = guard(async () => {
         const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && ((h.startsWith('/') && !h.startsWith('//')) || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
-        const { error } = await sb.from('settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }, { key: 'banned', value: { words: bw.value.split(',').map(x => x.trim().toLowerCase()).filter(x => x.length >= 2).slice(0, 100) } }]);
+        const { error } = await sb.from('site_settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }, { key: 'banned', value: { words: bw.value.split(',').map(x => x.trim().toLowerCase()).filter(x => x.length >= 2).slice(0, 100) } }]);
         ms.className = error ? 'err' : 'ok'; ms.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.';
         if (!error) { await loadConf(); await who(); }
       });

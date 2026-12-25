@@ -5,4 +5,4 @@ Disallow: /login
 Disallow: /kirim
 Disallow: /saya
 
-Sitemap: https://chronoxstarblog.my.id/sitemap.xml
+Sitemap: https://chronoxstar-dev.my.id/sitemap.xml

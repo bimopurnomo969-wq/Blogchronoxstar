@@ -34,6 +34,10 @@ let rid = 0;
 const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
 const onSubmit = fn => { const g = guard(fn); return ev => { ev.preventDefault(); return g(ev); }; };
 const embed = h => h.replace(/<p>\{\{youtube:([A-Za-z0-9_-]{11})\}\}<\/p>/g, '<div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/$1" title="Video YouTube" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>');
+const errTxt = e => (me && me.role === 'admin' ? (e.code ? e.code + ': ' : '') + String(e.message || '').slice(0, 120) : (e.code ? 'kode ' + e.code : ''));
+const clearDrafts = () => { try { Object.keys(localStorage).filter(k => k.startsWith('draft:')).forEach(k => localStorage.removeItem(k)); } catch (e) { } };
+const imgPaths = p => { const out = new Set(), re = new RegExp(SB_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/storage/v1/object/public/covers/([A-Za-z0-9_./-]+)', 'g'); for (const t of [p.image_url || '', p.body || '']) { let m; while ((m = re.exec(t))) out.add(m[1]); } return [...out]; };
+const delPost = async id => { const { data } = await sb.from('posts').select('body,image_url').eq('id', id).maybeSingle(); const { error } = await sb.from('posts').delete().eq('id', id); if (!error && data) { const ps = imgPaths(data); if (ps.length) { try { await sb.storage.from('covers').remove(ps); } catch (e) { } } } return { error }; };
 const vid = () => { try { let v = localStorage.getItem('vid'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('vid', v); } return v; } catch (e) { return ''; } };
 const go = p => { if (p === location.pathname + location.search) return; history.pushState(null, '', p); route(); };
 async function loadCats() {
@@ -70,7 +74,11 @@ function seo(t, d, img, ld) {
 async function who() {
   const { data: { session } } = await sb.auth.getSession();
   me = null;
-  if (session) { const { data } = await sb.from('profiles').select('id,name,role').eq('id', session.user.id).maybeSingle(); me = data; }
+  if (session) {
+    const rp = await sb.rpc('my_profile');
+    if (!rp.error) me = (rp.data && rp.data[0]) || null;
+    else { const q = await sb.from('profiles').select('id,name,role').eq('id', session.user.id).maybeSingle(); me = q.data; }
+  }
   if (me) { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me.id).eq('status', 'rejected'); me.rej = count || 0; }
   if (me && me.role === 'admin') { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'pending'); me.pend = count || 0; }
   const m = $('#menu'); m.replaceChildren();
@@ -82,7 +90,7 @@ async function who() {
   m.append(skinBox()); setSkin(document.documentElement.dataset.skin || 'classic');
   if (me) {
     const b = el('button', 'btn out', 'Keluar (' + me.name + ')');
-    b.onclick = guard(async () => { await sb.auth.signOut(); $('#menu').hidden = true; await who(); go('/'); });
+    b.onclick = guard(async () => { await sb.auth.signOut(); clearDrafts(); $('#menu').hidden = true; await who(); go('/'); });
     m.append(b);
   } else m.append(link('Masuk atau daftar', '/login', 'btn'));
 }
@@ -220,7 +228,7 @@ async function article(cat, slug) {
       e.textContent = '';
       if (!t.value.trim()) { e.textContent = 'Komentar tidak boleh kosong.'; return; }
       const { error } = await sb.from('comments').insert({ post_id: p.id, body: t.value.trim() });
-      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : error.message.includes('diperbolehkan') ? 'Komentar mengandung kata yang tidak diperbolehkan.' : /sequence/i.test(error.message) ? 'Izin komentar di database belum lengkap. Jalankan upgrade6.sql.' : (error.code === '42501' || /row-level/i.test(error.message)) ? 'Komentar ditolak. Pastikan email sudah dikonfirmasi, akunmu tidak diblokir, dan artikel sudah terbit.' : 'Komentar gagal dikirim (' + (error.code ? error.code + ': ' : '') + error.message.slice(0, 120) + ').';
+      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : error.message.includes('diperbolehkan') ? 'Komentar mengandung kata yang tidak diperbolehkan.' : /sequence/i.test(error.message) ? (me && me.role === 'admin' ? 'Izin komentar di database belum lengkap. Jalankan upgrade6.sql.' : 'Komentar belum bisa dikirim. Hubungi admin.') : (error.code === '42501' || /row-level/i.test(error.message)) ? 'Komentar ditolak. Pastikan email sudah dikonfirmasi, akunmu tidak diblokir, dan artikel sudah terbit.' : 'Komentar gagal dikirim' + (errTxt(error) ? ' (' + errTxt(error) + ')' : '') + '.';
       else { t.value = ''; comments(); }
     });
     cw.append(f);
@@ -248,12 +256,12 @@ function auth() {
   const tok = captcha(f);
   const bi = el('button', 'btn', 'Masuk'), bu = el('button', 'btn out', 'Daftar'); bi.type = bu.type = 'button';
   [em, pw].forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bi.click(); } }));
-  f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, msg);
+  f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, msg, (() => { const p = el('p', 'muted', 'Dengan masuk, kamu menyetujui '); p.append(link('Kebijakan Privasi', '/privasi')); return p; })());
   const run = guard(async fn => {
     msg.className = 'err'; msg.textContent = '';
     const captchaToken = tok();
     const { error } = await fn(captchaToken);
-    if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi CAPTCHA gagal. Matikan CAPTCHA di Supabase atau isi TS_KEY.' : 'Gagal masuk.') + ' (' + m + ')'; if (window.turnstile) turnstile.reset(); return false; }
+    if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi CAPTCHA gagal. Matikan CAPTCHA di Supabase atau isi TS_KEY.' : 'Gagal masuk.'); if (window.turnstile) turnstile.reset(); return false; }
     return true;
   });
   bi.onclick = async () => { if (!em.value.trim() || !pw.value) { msg.className = 'err'; msg.textContent = 'Isi email dan kata sandi.'; return; } if (await run(t => sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value, options: { captchaToken: t } }))) { await who(); if (!me) { msg.className = 'err'; msg.textContent = 'Berhasil masuk, tetapi profil akunmu belum ada di database. Jalankan skrip pembuat profil di SQL Editor.'; return; } go('/'); } };
@@ -300,7 +308,7 @@ async function upImg(file, pre) {
   const blob = pre || await shrink(file);
   const path = `${me.id}/${crypto.randomUUID()}.jpg`;
   const { error } = await sb.storage.from('covers').upload(path, blob, { contentType: 'image/jpeg' });
-  if (error) throw new Error(/row-level|policy|violates|not allowed/i.test(error.message) ? 'Foto ditolak. Pastikan email sudah dikonfirmasi dan akunmu tidak diblokir.' : 'Foto gagal diunggah: ' + error.message);
+  if (error) throw new Error(/row-level|policy|violates|not allowed/i.test(error.message) ? 'Foto ditolak. Pastikan email sudah dikonfirmasi dan akunmu tidak diblokir.' : 'Foto gagal diunggah' + (errTxt(error) ? ': ' + errTxt(error) : '. Coba lagi.'));
   return sb.storage.from('covers').getPublicUrl(path).data.publicUrl;
 }
 
@@ -329,7 +337,7 @@ async function mine() {
     if (p.status !== 'published') {
       const e = el('button', 'btn out', 'Edit'), x = el('button', 'btn out', 'Hapus');
       e.onclick = () => go('/kirim/' + p.id);
-      x.onclick = guard(async () => { if (confirm('Hapus artikel ini?')) { await sb.from('posts').delete().eq('id', p.id); mine(); } });
+      x.onclick = guard(async () => { if (confirm('Hapus artikel ini?')) { await delPost(p.id); mine(); } });
       d.append(e, ' ', x);
     }
     app.append(d);
@@ -474,7 +482,7 @@ async function editor(id) {
       const slug = (ti.value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'artikel') + '-' + Math.random().toString(36).slice(2, 6);
       ({ error } = await sb.from('posts').insert({ ...base, author_id: me.id, slug }));
     }
-    if (error) return msg.textContent = 'Artikel gagal disimpan: ' + (error.message.includes('Batas') ? 'batas 5 artikel per hari tercapai.' : error.message.includes('posts_dup') ? 'artikel yang sama sudah ada.' : error.message);
+    if (error) return msg.textContent = 'Artikel gagal disimpan: ' + (error.message.includes('Batas') ? 'batas 5 artikel per hari tercapai.' : error.message.includes('posts_dup') ? 'artikel yang sama sudah ada.' : (errTxt(error) || 'coba lagi.'));
     dirty = false; window.onbeforeunload = null; try { localStorage.removeItem(dkey); } catch (e) { }
     go(admin ? '/admin' : '/saya');
   });
@@ -515,8 +523,7 @@ async function admin() {
       a.append(btn('Edit', () => go('/kirim/' + p.id)), ...(p.status === 'published' ? [btn(p.pinned ? 'Lepas sematan' : 'Sematkan', () => call(sb.from('posts').update({ pinned: !p.pinned }).eq('id', p.id)))] : []), ...(p.status === 'pending' ? [btn('Tolak', () => reject(p))] : []), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
         btn('Hapus', async () => {
           if (!confirm('Hapus artikel ini permanen?')) return;
-          if ((p.image_url || '').includes('/storage/v1/object/public/covers/')) await sb.storage.from('covers').remove([p.image_url.split('/covers/')[1]]);
-          call(sb.from('posts').delete().eq('id', p.id));
+          await call(delPost(p.id));
         }));
       return [link(p.title, `/${p.categories.slug}/${p.slug}`), p.profiles?.name || '-', (p.status === 'published' && p.published_at && new Date(p.published_at) > new Date() ? 'Terjadwal ' + fmt(p.published_at) : lbl[p.status]), String(p.views), a];
     })),
@@ -642,14 +649,18 @@ async function infoPage(key) {
   app.replaceChildren(w);
 }
 
-function verified() {
-  seo('Verifikasi email', 'Status konfirmasi email akun.'); noidx();
-  app.replaceChildren();
-  const bad = /error/i.test(location.hash), w = el('div', 'box');
-  w.append(el('h1', null, bad ? 'Tautan tidak berlaku' : 'Email terkonfirmasi'),
-    el('p', bad ? 'err' : 'ok', bad ? 'Tautan sudah kedaluwarsa atau pernah dipakai. Coba masuk, atau daftar ulang untuk mendapat tautan baru.' : 'Akunmu aktif. Silakan masuk untuk menulis dan berkomentar.'),
-    link(me ? 'Ke beranda' : 'Masuk sekarang', me ? '/' : '/login', 'btn'));
-  app.append(w);
+async function verified() {
+  const my = rid; seo('Status akun', 'Status masuk dan konfirmasi akun.'); noidx();
+  app.replaceChildren(el('p', 'muted', 'Memproses…'));
+  await who(); if (my !== rid) return;
+  const raw = location.hash + '?' + location.search, bad = /error/i.test(raw), w = el('div', 'box');
+  if (me) w.append(el('h1', null, 'Berhasil masuk'), el('p', 'ok', 'Selamat datang, ' + me.name + '.'), ...(/^Pengguna-\d{4}$/.test(me.name) ? [el('p', 'muted', 'Nama tampilanmu masih bawaan. Atur namamu di halaman Artikel saya agar tulisan dan komentarmu mudah dikenali.'), link('Atur nama tampilan', '/saya', 'btn out')] : []), link('Ke beranda', '/', 'btn'));
+  else if (bad) w.append(el('h1', null, 'Tautan tidak berlaku'),
+    el('p', 'err', 'Tautan sudah kedaluwarsa atau pernah dipakai. Coba masuk, atau daftar ulang untuk mendapat tautan baru.'), link('Kembali ke halaman masuk', '/login', 'btn'));
+  else w.append(el('h1', null, 'Email terkonfirmasi'), el('p', 'ok', 'Akunmu aktif. Silakan masuk untuk menulis dan berkomentar.'), link('Masuk sekarang', '/login', 'btn'));
+  app.replaceChildren(w);
+  if (me || bad) history.replaceState(null, '', '/verifikasi');
+  if (me && !/^Pengguna-\d{4}$/.test(me.name)) setTimeout(() => { if (my === rid) go('/'); }, 1500);
 }
 
 async function route() {
@@ -672,7 +683,7 @@ async function route() {
 
 (async () => {
   await Promise.all([loadCats(), loadConf()]); await who(); route();
-  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') who(); });
+  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') clearDrafts(); if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') who(); });
 })();
 
 const setT = t => { document.documentElement.dataset.theme = t; try { localStorage.setItem('t', t); } catch (e) { } };

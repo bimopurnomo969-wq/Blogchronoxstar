@@ -60,7 +60,7 @@ addEventListener('popstate', route);
 
 function noidx() { $('meta[name=robots]').setAttribute('content', 'noindex,nofollow'); }
 function seo(t, d, img, ld) {
-  document.title = t + ' | ChronoxStar Blog';
+  document.title = t === 'Beranda' ? 'ChronoxStar Blog: esai, berita, dan gagasan' : t + ' | ChronoxStar Blog';
   $('meta[name=robots]').setAttribute('content', 'index,follow');
   const set = (s, a, v) => { const m = $(s); if (m) m.setAttribute(a, v); };
   set('meta[name=description]', 'content', d);
@@ -143,7 +143,9 @@ async function home(cat) {
 
 function notFound() {
   seo('Tidak ditemukan', 'Halaman tidak ditemukan.'); noidx();
-  app.replaceChildren(el('h1', null, 'Halaman tidak ditemukan'), link('Kembali ke beranda', '/', 'btn'));
+  const w = el('div', 'nf'), k = el('div', 'nf-clock'); k.setAttribute('aria-hidden', 'true'); k.append(el('i'), el('b'));
+  w.append(k, el('h1', null, '404: halaman tidak ditemukan'), el('p', 'muted', 'Jarum jam menunjuk 4:04, tapi tulisan yang kamu cari tidak ada di sini.'), link('Ke beranda', '/', 'btn'));
+  app.replaceChildren(w);
 }
 
 async function article(cat, slug) {

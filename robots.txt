@@ -1,8 +1,4 @@
 User-agent: *
 Allow: /
-Disallow: /admin
-Disallow: /login
-Disallow: /kirim
-Disallow: /saya
 
 Sitemap: https://chronoxstar-dev.my.id/sitemap.xml

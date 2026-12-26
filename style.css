@@ -141,3 +141,9 @@ html .skin .btn.on{outline:3px solid var(--link)}
 .author{border:1px solid var(--rule);border-radius:8px;padding:10px 14px;margin:18px 0;background:var(--card)}
 .author p{margin:.3em 0 0}
 [data-bold] .author{border:var(--bw) solid var(--ink);border-radius:var(--rad)}
+
+.nf{text-align:center;padding:32px 0}
+.nf-clock{position:relative;width:140px;height:140px;margin:0 auto 20px;border:6px solid var(--ink);border-radius:50%}
+.nf-clock i,.nf-clock b{position:absolute;left:calc(50% - 3px);bottom:50%;width:6px;background:var(--ink);border-radius:3px;transform-origin:50% 100%}
+.nf-clock i{height:36px;transform:rotate(122deg)}
+.nf-clock b{height:54px;background:var(--link);transform:rotate(24deg)}

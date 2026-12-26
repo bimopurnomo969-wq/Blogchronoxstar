@@ -3,7 +3,7 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
-const SITE = 'https://chronoxstar-dev.my.id', U = process.env.SB_URL, K = process.env.SB_KEY;
+const SITE = 'https://chronoxstarblog.my.id', U = process.env.SB_URL, K = process.env.SB_KEY;
 const RESERVED = new Set(['login', 'kirim', 'admin', 'saya', 'tentang', 'scripts', 'supabase', 'assets', 'node_modules', 'privasi', 'kontak', 'verifikasi']);
 const esc = s => String(s ?? '').replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
 const ok = s => /^[a-z0-9-]{1,80}$/.test(s) && !RESERVED.has(s);

@@ -1,6 +1,6 @@
 'use strict';
 // ISI 3 NILAI INI (hanya anon key, JANGAN service_role)
-const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = 'TURNSTILE_SITE_KEY';
+const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = '0x4AAAAAAHDweI-1L81KfnoX';
 const SITE = 'https://chronoxstar-dev.my.id';
 const cpath = () => location.pathname.replace(/^\/index\.php/, '').replace(/(.)\/$/, '$1') || '/';
 const sb = supabase.createClient(SB_URL, SB_KEY);
@@ -253,10 +253,19 @@ async function article(cat, slug) {
 }
 
 function field(label, node) { const l = el('label', null, label); l.append(node); return l; }
+// Verifikasi hanya dimuat di halaman masuk; kotaknya muncul hanya jika Cloudflare ragu.
 function captcha(box) {
-  if (!window.turnstile || TS_KEY.startsWith('TURNSTILE')) return () => undefined;
-  const d = el('div'); box.append(d); const id = turnstile.render(d, { sitekey: TS_KEY });
-  return () => turnstile.getResponse(id);
+  const d = el('div'); box.append(d);
+  let id, token;
+  const draw = () => { if (!d.isConnected || id !== undefined) return; id = turnstile.render(d, { sitekey: TS_KEY, appearance: 'interaction-only', callback: t => { token = t; }, 'expired-callback': () => { token = undefined; } }); };
+  if (window.turnstile) setTimeout(draw);
+  else { const sc = el('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.onload = draw; document.head.append(sc); }
+  return async () => {
+    for (let i = 0; i < 50 && !token && d.isConnected; i++) await new Promise(r => setTimeout(r, 200));
+    const t = token; token = undefined;
+    if (t) setTimeout(() => { if (d.isConnected) turnstile.reset(id); }, 1500); // token sekali pakai
+    return t;
+  };
 }
 
 function auth() {
@@ -272,15 +281,15 @@ function auth() {
   const lupa = el('button', 'btn out', 'Lupa kata sandi?'); lupa.type = 'button';
   lupa.onclick = async () => {
     if (!em.value.trim() || !em.checkValidity()) { msg.className = 'err'; msg.textContent = 'Isi emailmu dulu.'; return; }
-    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.origin + '/sandi', captchaToken: tok() });
+    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.origin + '/sandi', captchaToken: await tok() });
     msg.className = error ? 'err' : 'ok'; msg.textContent = error ? 'Gagal mengirim. Coba lagi nanti.' : 'Jika email terdaftar, tautan atur ulang sudah dikirim.';
   };
   f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, lupa, msg, (() => { const p = el('p', 'muted', 'Dengan masuk, kamu menyetujui '); p.append(link('Kebijakan Privasi', '/privasi')); return p; })());
   const run = guard(async fn => {
     msg.className = 'err'; msg.textContent = '';
-    const captchaToken = tok();
+    const captchaToken = await tok();
     const { error } = await fn(captchaToken);
-    if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi CAPTCHA gagal. Matikan CAPTCHA di Supabase atau isi TS_KEY.' : 'Gagal masuk.'); if (window.turnstile) turnstile.reset(); return false; }
+    if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi keamanan gagal. Muat ulang halaman lalu coba lagi.' : 'Gagal masuk.'); if (window.turnstile) turnstile.reset(); return false; }
     return true;
   });
   bi.onclick = async () => { if (!em.value.trim() || !pw.value) { msg.className = 'err'; msg.textContent = 'Isi email dan kata sandi.'; return; } if (await run(t => sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value, options: { captchaToken: t } }))) { await who(); if (!me) { msg.className = 'err'; msg.textContent = 'Berhasil masuk, tetapi profil akunmu belum ada di database. Jalankan skrip pembuat profil di SQL Editor.'; return; } go('/'); } };

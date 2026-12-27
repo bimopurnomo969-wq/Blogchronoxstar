@@ -17,7 +17,9 @@
           "Akun: alamat email dan nama tampilan. Kata sandi dikelola dan dienkripsi oleh layanan login (Supabase), sehingga tidak bisa kami baca.",
           "Konten: artikel, foto, komentar, like, dan laporan yang kamu kirim.",
           "Jumlah dibaca: alamat IP dan perangkat diubah menjadi kode acak (hash) untuk mencegah hitungan ganda. Alamat IP asli tidak disimpan.",
-          "Penyimpanan di browser: sesi login, pilihan tampilan, dan draf artikel yang belum dikirim."
+          "Penyimpanan di browser: sesi login, pilihan tampilan, dan draf artikel yang belum dikirim.",
+          "Alamat IP diacak (hash) untuk menghitung pembaca tanpa hitungan ganda, lalu dibersihkan secara berkala.",
+          "Daftar artikel tersimpan, draf, dan pilihan tampilan disimpan di perangkatmu sendiri."
         ]
       ],
       [
@@ -117,6 +119,10 @@
       [
         "p",
         "Hak cipta setiap artikel tetap milik penulisnya. Dengan mengirim artikel, penulis mengizinkan ChronoxStar Blog menayangkannya."
+      ],
+      [
+        "p",
+        "Penulis dapat memilih lisensi Creative Commons untuk artikelnya. Kalau dipilih, syarat lisensi yang tertulis di artikel itu yang berlaku."
       ],
       [
         "p",

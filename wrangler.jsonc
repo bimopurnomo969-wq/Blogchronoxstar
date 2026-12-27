@@ -5,7 +5,7 @@
   "main": "worker.js",
   "assets": {
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/sitemap.xml", "/tentang", "/privasi", "/kontak", "/ketentuan", "/index.php/*"],
+    "run_worker_first": ["/", "/sitemap.xml", "/rss.xml", "/tentang", "/privasi", "/kontak", "/ketentuan", "/index.php/*"],
     "directory": "."
   }
 }

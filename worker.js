@@ -2,7 +2,7 @@
 const SITE = 'https://chronoxstar-dev.my.id', NAME = 'ChronoxStar Blog';
 const SB = 'https://mlxwaxjkwmitpgzqshie.supabase.co', KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6';
 const HOME = { title: `${NAME}: esai, berita, dan gagasan`, desc: 'ChronoxStar Blog: ruang esai, berita, dan gagasan dari berbagai bidang. Baca, diskusikan, dan kirim tulisanmu.' };
-const PRIVATE = new Set(['login', 'kirim', 'admin', 'saya', 'verifikasi', 'sandi']), INFO = new Set(['tentang', 'privasi', 'kontak', 'ketentuan']);
+const PRIVATE = new Set(['login', 'kirim', 'admin', 'saya', 'verifikasi', 'sandi', 'tersimpan']), INFO = new Set(['tentang', 'privasi', 'kontak', 'ketentuan']);
 const ok = s => /^[a-z0-9-]{1,80}$/.test(s);
 const esc = s => String(s ?? '').replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`);
 const HEAD = {
@@ -23,6 +23,14 @@ const href = p => `/${p.categories.slug}/${p.slug}`;
 const list = ps => `<ul>${ps.map(p => `<li><a href="${esc(href(p))}">${esc(p.title)}</a><p>${esc(p.excerpt)}</p></li>`).join('')}</ul>`;
 const text = md => String(md || '').replace(/!\[[^\]]*\]\([^)]*\)|\{\{youtube:[\w-]+\}\}/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`>]/g, '');
 const prose = md => text(md).split(/\n{2,}/).map(b => b.trim()).filter(Boolean).map(b => /^#+\s/.test(b) ? `<h2>${esc(b.replace(/^#+\s*/, ''))}</h2>` : `<p>${esc(b.replace(/^#+\s*/gm, ''))}</p>`).join('');
+
+async function rss(env, req) {
+  const ps = await get(env, `${LIST}&${live()}&limit=30`);
+  if (!ps) return env.ASSETS.fetch(req);
+  const items = ps.map(p => `<item><title>${esc(p.title)}</title><link>${esc(SITE + href(p))}</link><guid>${esc(SITE + href(p))}</guid><pubDate>${new Date(p.published_at || p.updated_at || 0).toUTCString()}</pubDate><description>${esc(p.excerpt)}</description></item>`).join('');
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${NAME}</title><link>${SITE}/</link><description>${esc(HOME.desc)}</description><language>id</language>${items}</channel></rss>`,
+    { headers: { 'Content-Type': 'application/rss+xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+}
 
 async function sitemap(env, req) {
   const all = [];
@@ -63,7 +71,7 @@ async function resolve(env, seg) {
     return { status: 200, noindex: !ps.length, meta: { title: `${c[0].name} | ${NAME}`, desc: `Artikel kategori ${c[0].name} di ${NAME}.` }, main: `<h1>${esc(c[0].name)}</h1>${list(ps)}` };
   }
   if (seg.length === 2 && ok(a) && ok(b)) {
-    const r = await get(env, `posts?select=title,excerpt,body,image_url,meta_description,published_at,updated_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)&${live()}&slug=eq.${b}&categories.slug=eq.${a}&limit=1`);
+    const r = await get(env, `posts?select=title,excerpt,body,image_url,meta_description,license,published_at,updated_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)&${live()}&slug=eq.${b}&categories.slug=eq.${a}&limit=1`);
     if (!r) return { status: 200 };
     const p = r[0];
     if (!p) return { status: 404 }; // aplikasi tetap dimuat agar penulis bisa pratinjau draf
@@ -72,7 +80,7 @@ async function resolve(env, seg) {
     const author = p.profiles?.name || 'Anonim';
     return {
       status: 200, meta: { title: `${p.title} | ${NAME}`, desc, image, type: 'article' },
-      ld: { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: desc, image: [image], datePublished: p.published_at, dateModified: p.updated_at || p.published_at, inLanguage: 'id', mainEntityOfPage: SITE + `/${a}/${b}`, author: { '@type': 'Person', name: author }, publisher: { '@type': 'Organization', name: NAME, logo: SITE + '/favicon-512.png' } },
+      ld: { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: desc, image: [image], datePublished: p.published_at, dateModified: p.updated_at || p.published_at, inLanguage: 'id', ...(/^cc-/.test(p.license) ? { license: `https://creativecommons.org/licenses/${p.license.slice(3)}/4.0/` } : {}), mainEntityOfPage: SITE + `/${a}/${b}`, author: { '@type': 'Person', name: author }, publisher: { '@type': 'Organization', name: NAME, logo: SITE + '/favicon-512.png' } },
       main: `<article class="art"><h1>${esc(p.title)}</h1><p>${esc(author)}</p><div class="prose">${prose(p.body)}</div></article>`
     };
   }
@@ -83,6 +91,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/sitemap.xml') return sitemap(env, req);
+    if (url.pathname === '/rss.xml') return rss(env, req);
     const seg = url.pathname.replace(/^\/index\.php/, '').split('/').filter(Boolean);
     const clean = '/' + seg.join('/');
     if (clean !== url.pathname) return Response.redirect(url.origin + clean + url.search, 301);

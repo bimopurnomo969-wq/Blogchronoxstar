@@ -2,7 +2,7 @@
 const SITE = 'https://chronoxstar-dev.my.id', NAME = 'ChronoxStar Blog';
 const SB = 'https://mlxwaxjkwmitpgzqshie.supabase.co', KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6';
 const HOME = { title: `${NAME}: esai, berita, dan gagasan`, desc: 'ChronoxStar Blog: ruang esai, berita, dan gagasan dari berbagai bidang. Baca, diskusikan, dan kirim tulisanmu.' };
-const PRIVATE = new Set(['login', 'kirim', 'admin', 'saya', 'verifikasi']), INFO = new Set(['tentang', 'privasi', 'kontak']);
+const PRIVATE = new Set(['login', 'kirim', 'admin', 'saya', 'verifikasi', 'sandi']), INFO = new Set(['tentang', 'privasi', 'kontak', 'ketentuan']);
 const ok = s => /^[a-z0-9-]{1,80}$/.test(s);
 const esc = s => String(s ?? '').replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`);
 const HEAD = {
@@ -31,7 +31,7 @@ async function sitemap(env, req) {
     if (!r) return env.ASSETS.fetch(req);
     all.push(...r); if (r.length < 100) break;
   }
-  const urls = [['/'], ['/tentang'], ['/privasi'], ['/kontak'], ...[...new Set(all.map(p => '/' + p.categories.slug))].map(c => [c]), ...all.map(p => [href(p), (p.updated_at || p.published_at || '').slice(0, 10)])];
+  const urls = [['/'], ['/tentang'], ['/privasi'], ['/kontak'], ['/ketentuan'], ...[...new Set(all.map(p => '/' + p.categories.slug))].map(c => [c]), ...all.map(p => [href(p), (p.updated_at || p.published_at || '').slice(0, 10)])];
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(([u, d]) => `<url><loc>${esc(SITE + u)}</loc>${d ? `<lastmod>${d}</lastmod>` : ''}</url>`).join('')}</urlset>`,
     { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
 }
@@ -49,6 +49,11 @@ async function resolve(env, seg) {
     if (a !== 'tentang') P = (await (await env.ASSETS.fetch(SITE + '/pages.json')).json())[a];
     const main = `<h1>${esc(P.title)}</h1>` + P.blocks.map(([t, v]) => t === 'h2' ? `<h2>${esc(v)}</h2>` : t === 'p' ? `<p>${esc(v)}</p>` : t === 'ul' ? `<ul>${v.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '').join('');
     return { status: 200, meta: { title: `${P.title} | ${NAME}`, desc: P.desc }, main };
+  }
+  if (seg.length === 2 && a === 'penulis' && /^[0-9a-f-]{36}$/.test(b)) {
+    const u = await get(env, `profiles?select=name,bio&id=eq.${b}`);
+    if (!u) return { status: 200 };
+    return u.length ? { status: 200, meta: { title: `${u[0].name} | ${NAME}`, desc: u[0].bio || `Tulisan ${u[0].name} di ${NAME}.` } } : { status: 404 };
   }
   if (seg.length === 1 && ok(a)) {
     const c = await get(env, `categories?select=name&slug=eq.${a}&limit=1`);

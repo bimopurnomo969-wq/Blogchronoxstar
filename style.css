@@ -147,3 +147,4 @@ html .skin .btn.on{outline:3px solid var(--link)}
 .nf-clock i,.nf-clock b{position:absolute;left:calc(50% - 3px);bottom:50%;width:6px;background:var(--ink);border-radius:3px;transform-origin:50% 100%}
 .nf-clock i{height:36px;transform:rotate(122deg)}
 .nf-clock b{height:54px;background:var(--link);transform:rotate(24deg)}
+@media print{header,footer,nav,button,hr,#bar,.cm,#app form,.toc,.rel{display:none!important}body{background:#fff;color:#000}.prose,.art{max-width:none}}

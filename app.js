@@ -84,7 +84,7 @@ async function who() {
   const m = $('#menu'); m.replaceChildren();
   const custom = ((conf.menu && conf.menu.items) || []).filter(x => x && /^(\/(?!\/)|https:\/\/)/.test(String(x.h)));
   const base = custom.length ? custom.map(x => [String(x.t), String(x.h)]) : [['Beranda', '/'], ...cats.map(c => [c.name, '/' + c.slug])];
-  [...base, ['Kirim artikel', '/kirim'], ...(me ? [['Artikel saya' + (me.rej ? ` (${me.rej} ditolak)` : ''), '/saya']] : []), ['Tentang', '/tentang']]
+  [...base, ['Kirim artikel', '/kirim'], ...(me ? [['Profil & artikel saya' + (me.rej ? ` (${me.rej} ditolak)` : ''), '/saya']] : []), ['Tentang', '/tentang']]
     .forEach(([t, h]) => m.append(/^https:/.test(h) ? ext(t, h) : link(t, h)));
   if (me && me.role === 'admin') m.append(link('Dasbor admin' + (me.pend ? ` (${me.pend} menunggu)` : ''), '/admin'));
   m.append(skinBox()); setSkin(document.documentElement.dataset.skin || 'classic');
@@ -119,26 +119,27 @@ async function home(cat) {
   si.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { term = si.value.replace(/[%_\\,()*]/g, ' ').trim(); load(ord); }, 300); };
   const tabs = el('div', 'tabs'), list = el('div', 'grid');
   app.append(hero, tabs, list);
-  async function load(order) {
-    const t = ++lt;
-    list.replaceChildren(el('p', 'muted', 'Memuat…'));
+  const more = el('button', 'btn out', 'Muat lagi'); more.hidden = true; let off = 0; more.onclick = () => load(ord, true);
+  async function load(order, add) {
+    const t = ++lt; more.hidden = true; if (!add) { off = 0; list.replaceChildren(el('p', 'muted', 'Memuat…')); }
     let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,pinned,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
-      .eq('status', 'published').order('pinned', { ascending: false }).order(order, { ascending: false }).limit(30);
+      .eq('status', 'published').order('pinned', { ascending: false }).order(order, { ascending: false }).order('slug').range(off, off + 29);
     if (c) q = q.eq('categories.slug', c.slug);
     if (term) q = q.ilike('title', '%' + term + '%');
     const { data, error } = await q;
     if (t !== lt) return;
-    list.replaceChildren();
+    if (!add) list.replaceChildren();
     if (error) return list.append(el('p', 'err', 'Gagal memuat artikel: ' + error.message + (SB_URL.includes('PROJECT_ID') ? ' (app.js belum diisi kunci Supabase)' : '')));
-    if (!data.length) return list.append(el('p', 'muted', 'Belum ada artikel. Jadilah yang pertama menulis.'));
-    data.forEach((p, i) => { const k = card(p); if (!i && !term && order === 'published_at') k.classList.add('feat'); list.append(k); });
+    if (!data.length && !add) return list.append(el('p', 'muted', 'Belum ada artikel. Jadilah yang pertama menulis.'));
+    data.forEach((p, i) => { const k = card(p); if (!add && !i && !term && order === 'published_at') k.classList.add('feat'); list.append(k); });
+    off += data.length; more.hidden = data.length < 30;
   }
   [['Terbaru', 'published_at'], ['Terpopuler', 'views']].forEach(([t, o], i) => {
     const b = el('button', i ? '' : 'on', t);
     b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); ord = o; load(o); };
     tabs.append(b);
   });
-  load('published_at');
+  app.append(more); load('published_at');
 }
 
 function notFound() {
@@ -195,7 +196,11 @@ async function article(cat, slug) {
   const sh = el('button', 'btn out', 'Bagikan');
   sh.onclick = async () => { const u = SITE + cpath(); try { if (navigator.share) await navigator.share({ title: p.title, url: u }); else { await navigator.clipboard.writeText(u); sh.textContent = 'Tautan disalin'; } } catch (e) { } };
   if (p.profiles && p.profiles.bio) { const ab = el('aside', 'author'); ab.append(el('strong', null, 'Tentang penulis: ' + p.profiles.name), el('p', 'muted', p.profiles.bio)); w.append(ab); }
-  w.append(el('hr'), lk, ' ', sh, msg);
+  const wa = el('button', 'btn out', 'WhatsApp'), pdf = el('button', 'btn out', 'Simpan PDF');
+  wa.onclick = () => open('https://wa.me/?text=' + encodeURIComponent(p.title + ' ' + SITE + cpath()), '_blank', 'noopener');
+  pdf.onclick = () => print();
+  if (p.profiles) w.append(link('Semua tulisan ' + p.profiles.name, '/penulis/' + p.author_id));
+  w.append(el('hr'), lk, ' ', sh, ' ', wa, ' ', pdf, msg);
 
   // komentar
   const cw = el('section'); cw.append(el('h2', null, 'Komentar'));
@@ -258,7 +263,13 @@ function auth() {
   const tok = captcha(f);
   const bi = el('button', 'btn', 'Masuk'), bu = el('button', 'btn out', 'Daftar'); bi.type = bu.type = 'button';
   [em, pw].forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bi.click(); } }));
-  f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, msg, (() => { const p = el('p', 'muted', 'Dengan masuk, kamu menyetujui '); p.append(link('Kebijakan Privasi', '/privasi')); return p; })());
+  const lupa = el('button', 'btn out', 'Lupa kata sandi?'); lupa.type = 'button';
+  lupa.onclick = async () => {
+    if (!em.value.trim() || !em.checkValidity()) { msg.className = 'err'; msg.textContent = 'Isi emailmu dulu.'; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.origin + '/sandi', captchaToken: tok() });
+    msg.className = error ? 'err' : 'ok'; msg.textContent = error ? 'Gagal mengirim. Coba lagi nanti.' : 'Jika email terdaftar, tautan atur ulang sudah dikirim.';
+  };
+  f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, lupa, msg, (() => { const p = el('p', 'muted', 'Dengan masuk, kamu menyetujui '); p.append(link('Kebijakan Privasi', '/privasi')); return p; })());
   const run = guard(async fn => {
     msg.className = 'err'; msg.textContent = '';
     const captchaToken = tok();
@@ -418,7 +429,7 @@ async function editor(id) {
   const lk = el('input'); lk.type = 'url'; lk.placeholder = 'https://i.ibb.co/…';
   const th = el('select'); [['default', 'Standar'], ['koran', 'Koran (serif, rapi)'], ['majalah', 'Majalah (judul besar)'], ['catatan', 'Catatan (monospace)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; th.append(o); });
   const ck = el('ul', 'ck'), sch = el('input'); sch.type = 'datetime-local';
-  if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; st.value = post.status === 'draft' ? 'draft' : 'published'; kw.value = post.kw || ''; mdesc.value = post.meta_description || ''; ia.value = post.image_alt || ''; th.value = post.theme || 'default'; }
+  if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; if (post.status === 'pending' || post.status === 'rejected') { const o = el('option', null, post.status === 'pending' ? 'Biarkan menunggu' : 'Biarkan ditolak'); o.value = post.status; st.prepend(o); } st.value = post.status; kw.value = post.kw || ''; mdesc.value = post.meta_description || ''; ia.value = post.image_alt || ''; th.value = post.theme || 'default'; }
   if (post && post.published_at) { const d = new Date(post.published_at); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); sch.value = d.toISOString().slice(0, 16); }
   const seoCheck = () => {
     const k = kw.value.trim().toLowerCase(), t = ti.value.toLowerCase(), d = mdesc.value.toLowerCase(), b = bd.value.toLowerCase();
@@ -478,6 +489,7 @@ async function editor(id) {
     else if (lk.value.trim()) { url = lk.value.trim(); if (!okImg(url)) return msg.textContent = 'Link foto harus diawali https://'; }
     const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending', meta_description: mdesc.value.trim() || null, image_alt: ia.value.trim() || null, kw: kw.value.trim() || null, theme: th.value };
     if (admin && st.value === 'published' && sch.value) base.published_at = new Date(sch.value).toISOString();
+    else if (admin && st.value === 'published' && post && new Date(post.published_at) > new Date()) base.published_at = new Date().toISOString(); // jadwal dikosongkan
     let error;
     if (post) ({ error } = await sb.from('posts').update(base).eq('id', post.id));
     else {
@@ -563,7 +575,7 @@ async function admin() {
       const add = btn('Tambah kategori', async () => {
         const name = nn.value.trim(), slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         if (!name || slug.length < 2) return alert('Isi nama kategori dengan huruf atau angka.');
-        if (['login', 'kirim', 'admin', 'saya', 'tentang', 'privasi', 'kontak', 'verifikasi', 'scripts', 'supabase', 'assets'].includes(slug)) return alert('Nama itu dipakai sistem. Pilih nama lain.');
+        if (['login', 'kirim', 'admin', 'saya', 'tentang', 'privasi', 'kontak', 'verifikasi', 'ketentuan', 'sandi', 'penulis', 'scripts', 'supabase', 'assets'].includes(slug)) return alert('Nama itu dipakai sistem. Pilih nama lain.');
         await call(sb.from('categories').insert({ name, slug, sort: cats.length + 1 }));
       });
       w.append(rows, el('h2', null, 'Tambah kategori'), nn, add, el('p', 'muted', 'Alamat (slug) tidak bisa diubah agar link artikel lama tetap jalan.'));
@@ -665,6 +677,29 @@ async function verified() {
   if (me && !/^Pengguna-\d{4}$/.test(me.name)) setTimeout(() => { if (my === rid) go('/'); }, 1500);
 }
 
+function newPass() {
+  seo('Kata sandi baru', 'Atur ulang kata sandi.'); noidx();
+  const f = el('form', 'box'), pw = el('input'), msg = el('p', 'err'), b = el('button', 'btn', 'Simpan');
+  pw.type = 'password'; pw.minLength = 8; pw.required = true; pw.autocomplete = 'new-password';
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: pw.value });
+    msg.className = error ? 'err' : 'ok'; msg.textContent = error ? 'Gagal. Buka lagi tautan dari email, lalu coba sandi yang berbeda.' : 'Kata sandi diperbarui.';
+  };
+  f.append(el('h1', null, 'Kata sandi baru'), field('Kata sandi (min. 8 karakter)', pw), b, msg); app.replaceChildren(f);
+}
+
+async function author(id) {
+  const my = rid;
+  const [{ data: u }, { data: ps }] = await Promise.all([
+    sb.from('profiles').select('name,bio').eq('id', id).maybeSingle(),
+    sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,pinned,categories!inner(slug,name),profiles!posts_author_id_fkey(name)').eq('author_id', id).eq('status', 'published').order('published_at', { ascending: false }).limit(100)]);
+  if (my !== rid) return; if (!u) return notFound();
+  seo(u.name, u.bio || 'Tulisan ' + u.name + ' di ChronoxStar Blog.');
+  const g = el('div', 'grid'); (ps || []).forEach(p => g.append(card(p)));
+  app.replaceChildren(el('h1', null, u.name), el('p', 'muted', u.bio || ''), g);
+}
+
 async function route() {
   rid++; window.onbeforeunload = null; scrollTo(0, 0);
   if (location.pathname.startsWith('/index.php')) history.replaceState(null, '', cpath() + location.search);
@@ -676,7 +711,9 @@ async function route() {
   if (seg.length === 2 && a === 'kirim' && /^[0-9a-f-]{36}$/.test(b)) return editor(b);
   if (seg.length === 1 && a === 'saya') return mine();
   if (seg.length === 1 && a === 'tentang') return about();
-  if (seg.length === 1 && (a === 'privasi' || a === 'kontak')) return infoPage(a);
+  if (seg.length === 1 && (a === 'privasi' || a === 'kontak' || a === 'ketentuan')) return infoPage(a);
+  if (seg.length === 1 && a === 'sandi') return newPass();
+  if (seg.length === 2 && a === 'penulis' && /^[0-9a-f-]{36}$/.test(b)) return author(b);
   if (seg.length === 1 && a === 'verifikasi') return verified();
   if (seg.length === 1 && okSeg(a)) return home(a);
   if (seg.length === 2 && okSeg(a) && okSeg(b)) return article(a, b);

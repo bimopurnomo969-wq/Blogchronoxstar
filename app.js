@@ -260,12 +260,14 @@ function captcha(box) {
   const draw = () => { if (!d.isConnected || id !== undefined) return; id = turnstile.render(d, { sitekey: TS_KEY, appearance: 'interaction-only', callback: t => { token = t; }, 'expired-callback': () => { token = undefined; } }); };
   if (window.turnstile) setTimeout(draw);
   else { const sc = el('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.onload = draw; document.head.append(sc); }
-  return async () => {
-    for (let i = 0; i < 50 && !token && d.isConnected; i++) await new Promise(r => setTimeout(r, 200));
+  const get = async () => {
+    for (let i = 0; i < 100 && !token && d.isConnected; i++) await new Promise(r => setTimeout(r, 200));
     const t = token; token = undefined;
     if (t) setTimeout(() => { if (d.isConnected) turnstile.reset(id); }, 1500); // token sekali pakai
     return t;
   };
+  get.box = d;
+  return get;
 }
 
 function auth() {
@@ -279,15 +281,21 @@ function auth() {
   const bi = el('button', 'btn', 'Masuk'), bu = el('button', 'btn out', 'Daftar'); bi.type = bu.type = 'button';
   [em, pw].forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bi.click(); } }));
   const lupa = el('button', 'btn out', 'Lupa kata sandi?'); lupa.type = 'button';
+  const WAIT = 'Memverifikasi keamanan, tunggu sebentar…', NOTOK = 'Verifikasi belum selesai. Centang kotaknya kalau muncul, lalu ketuk lagi.';
   lupa.onclick = async () => {
     if (!em.value.trim() || !em.checkValidity()) { msg.className = 'err'; msg.textContent = 'Isi emailmu dulu.'; return; }
-    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.origin + '/sandi', captchaToken: await tok() });
-    msg.className = error ? 'err' : 'ok'; msg.textContent = error ? 'Gagal mengirim. Coba lagi nanti.' : 'Jika email terdaftar, tautan atur ulang sudah dikirim.';
+    lupa.disabled = true; msg.className = 'muted'; msg.textContent = WAIT;
+    const captchaToken = await tok();
+    if (!captchaToken) { lupa.disabled = false; msg.className = 'err'; msg.textContent = NOTOK; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.origin + '/sandi', captchaToken });
+    lupa.disabled = false; msg.className = error ? 'err' : 'ok'; msg.textContent = !error ? 'Jika email terdaftar, tautan atur ulang sudah dikirim. Cek juga folder spam.' : error.status === 429 ? 'Batas pengiriman email tercapai. Coba lagi sekitar satu jam lagi.' : 'Gagal mengirim. Coba lagi nanti.';
   };
   f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, lupa, msg, (() => { const p = el('p', 'muted', 'Dengan masuk, kamu menyetujui '); p.append(link('Kebijakan Privasi', '/privasi')); return p; })());
   const run = guard(async fn => {
-    msg.className = 'err'; msg.textContent = '';
+    msg.className = 'muted'; msg.textContent = WAIT;
     const captchaToken = await tok();
+    msg.className = 'err'; msg.textContent = captchaToken ? '' : NOTOK;
+    if (!captchaToken) return false;
     const { error } = await fn(captchaToken);
     if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi keamanan gagal. Muat ulang halaman lalu coba lagi.' : 'Gagal masuk.'); if (window.turnstile) turnstile.reset(); return false; }
     return true;
@@ -298,6 +306,7 @@ function auth() {
     if (await run(t => sb.auth.signUp({ email: em.value.trim(), password: pw.value, options: { data: { name: nm.value.trim() }, captchaToken: t, emailRedirectTo: location.origin + '/verifikasi' } })))
     { msg.className = 'ok'; msg.textContent = 'Berhasil. Kami mengirim email konfirmasi. Klik tautannya dulu, baru bisa masuk dan menulis.'; }
   };
+  msg.before(tok.box); // kotak verifikasi dekat tombol agar terlihat
   app.append(f);
 }
 

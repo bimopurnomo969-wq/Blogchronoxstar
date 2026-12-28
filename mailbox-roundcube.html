@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="https://cdn-myemailserver.bihoyo.cn/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MyEmailServer 管理后台</title>
+    <script>
+      (function () {
+        var cdnBase = 'https://cdn-myemailserver.bihoyo.cn/';
+        function loadAsset(version) {
+          var base = cdnBase + version + '/';
+          var script = document.createElement('script');
+          script.type = 'module';
+          script.crossOrigin = 'anonymous';
+          script.src = base + 'app.js';
+          script.onerror = function () {
+            script.remove();
+            var fallback = document.createElement('script');
+            fallback.type = 'module';
+            fallback.src = '/' + version + '/app.js';
+            document.head.appendChild(fallback);
+          };
+          document.head.appendChild(script);
+          var link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.crossOrigin = 'anonymous';
+          link.href = base + 'app.css';
+          link.onerror = function () {
+            link.remove();
+            var fb = document.createElement('link');
+            fb.rel = 'stylesheet';
+            fb.href = '/' + version + '/app.css';
+            document.head.appendChild(fb);
+          };
+          document.head.appendChild(link);
+        }
+        fetch('/api/v1/health').then(function (r) { return r.json(); }).then(function (res) {
+          var v = (res && res.data && res.data.version) || '';
+          if (!v) throw new Error('no version');
+          loadAsset(v);
+        }).catch(function () {
+          loadAsset('1.0');
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

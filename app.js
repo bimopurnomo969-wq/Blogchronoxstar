@@ -3,6 +3,7 @@
 const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = '0x4AAAAAAHDweI-1L81KfnoX';
 const SITE = 'https://chronoxstar-dev.my.id';
 const cpath = () => location.pathname.replace(/^\/index\.php/, '').replace(/(.)\/$/, '$1') || '/';
+const SIGNUP = /type=signup/.test(location.hash); // dibaca sebelum Supabase membersihkan alamat
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -695,10 +696,10 @@ async function verified() {
   app.replaceChildren(el('p', 'muted', 'Memproses…'));
   await who(); if (my !== rid) return;
   const raw = location.hash + '?' + location.search, bad = /error/i.test(raw), w = el('div', 'box');
-  if (me) w.append(el('h1', null, 'Berhasil masuk'), el('p', 'ok', 'Selamat datang, ' + me.name + '.'), ...(/^Pengguna-\d{4}$/.test(me.name) ? [el('p', 'muted', 'Nama tampilanmu masih bawaan. Atur namamu di halaman Artikel saya agar tulisan dan komentarmu mudah dikenali.'), link('Atur nama tampilan', '/saya', 'btn out')] : []), link('Ke beranda', '/', 'btn'));
+  if (me) w.append(el('h1', null, SIGNUP ? 'Emailmu telah dikonfirmasi' : 'Berhasil masuk'), el('p', 'ok', 'Selamat datang, ' + me.name + '.'), ...(/^Pengguna-\d{4}$/.test(me.name) ? [el('p', 'muted', 'Nama tampilanmu masih bawaan. Atur namamu di halaman Artikel saya agar tulisan dan komentarmu mudah dikenali.'), link('Atur nama tampilan', '/saya', 'btn out')] : []), link('Ke beranda', '/', 'btn'));
   else if (bad) w.append(el('h1', null, 'Tautan tidak berlaku'),
     el('p', 'err', 'Tautan sudah kedaluwarsa atau pernah dipakai. Coba masuk, atau daftar ulang untuk mendapat tautan baru.'), link('Kembali ke halaman masuk', '/login', 'btn'));
-  else w.append(el('h1', null, 'Email terkonfirmasi'), el('p', 'ok', 'Akunmu aktif. Silakan masuk untuk menulis dan berkomentar.'), link('Masuk sekarang', '/login', 'btn'));
+  else w.append(el('h1', null, 'Emailmu telah dikonfirmasi'), el('p', 'ok', 'Akunmu aktif. Silakan masuk untuk menulis dan berkomentar.'), link('Masuk sekarang', '/login', 'btn'));
   app.replaceChildren(w);
   if (me || bad) history.replaceState(null, '', '/verifikasi');
   if (me && !/^Pengguna-\d{4}$/.test(me.name)) setTimeout(() => { if (my === rid) go('/'); }, 1500);

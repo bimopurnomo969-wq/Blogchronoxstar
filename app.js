@@ -1,3 +1,5 @@
+// Sembunyikan tampilan cadangan sampai aplikasi mulai menggambar halaman.
+{ const m = document.getElementById('app'); new MutationObserver((_, o) => { m.classList.remove('boot'); o.disconnect(); }).observe(m, { childList: true }); }
 'use strict';
 // ISI 3 NILAI INI (hanya anon key, JANGAN service_role)
 const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = '0x4AAAAAAHDweI-1L81KfnoX';

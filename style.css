@@ -158,3 +158,10 @@ main#app>ul:not([class])>li{background:var(--card);border:1px solid var(--rule);
 @media print{.totop,.fsbar{display:none!important}}
 .count{display:block;text-align:right;color:var(--mut);font-size:13px}
 .fsbar{flex-wrap:wrap}
+main#app.boot{position:relative;min-height:60vh}
+/* 8 detik: kalau skrip gagal dimuat, isi cadangan tetap muncul */
+main#app.boot>*{visibility:hidden;animation:reveal 0s 8s forwards}
+main#app.boot::before{content:"";position:absolute;top:80px;left:calc(50% - 22px);width:44px;height:44px;border:4px solid var(--rule);border-top-color:var(--link);border-radius:50%;animation:spin .8s linear infinite,hide 0s 8s forwards}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes reveal{to{visibility:visible}}
+@keyframes hide{to{opacity:0}}

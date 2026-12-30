@@ -14,23 +14,12 @@
   let picked = '', path = location.pathname;
   document.addEventListener('selectionchange', () => { const s = getSelection(), t = String(s).trim(); if (t && app.querySelector('.art div.prose')?.contains(s.anchorNode)) picked = t; });
   function enhance() {
-    if (window.speechSynthesis && speechSynthesis.speaking && path !== location.pathname) speechSynthesis.cancel();
     if (path !== location.pathname) { path = location.pathname; picked = ''; }
     const prose = app.querySelector('.art div.prose');
     if (prose && !prose.dataset.ux) {
       prose.dataset.ux = 1;
       const bar = mk('div', 'fsbar', 'Ukuran huruf '), a = mk('button', 'btn out', 'A−'), b = mk('button', 'btn out', 'A+');
       a.onclick = () => step(-10); b.onclick = () => step(10); bar.append(a, ' ', b); prose.before(bar); setSize();
-      if (window.speechSynthesis) {
-        const v = mk('button', 'btn out', 'Dengarkan');
-        v.onclick = () => {
-          if (speechSynthesis.speaking) { speechSynthesis.cancel(); v.textContent = 'Dengarkan'; return; }
-          const parts = [...prose.querySelectorAll('p,li,h2,h3,blockquote')].map(x => x.textContent.trim()).filter(Boolean);
-          parts.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t); u.lang = 'id-ID'; if (i === parts.length - 1) u.onend = () => { v.textContent = 'Dengarkan'; }; speechSynthesis.speak(u); });
-          if (parts.length) v.textContent = 'Berhenti';
-        };
-        bar.append(' ', v);
-      }
       const q = mk('button', 'btn out', 'Salin kutipan');
       q.onclick = async () => {
         const text = (picked || document.querySelector('#app h1')?.textContent || '').slice(0, 500);
@@ -68,7 +57,7 @@
   document.querySelector('footer')?.append(' · ', btn);
   if (!en) return;
   document.documentElement.lang = 'en';
-  const D = { 'Semua': 'All', 'Terbaru': 'Latest', 'Terpopuler': 'Popular', 'Muat lagi': 'Load more', 'Masuk': 'Sign in', 'Daftar': 'Sign up', 'Masuk atau daftar': 'Sign in or sign up', 'Kata sandi (min. 8 karakter)': 'Password (min. 8 characters)', 'Nama tampilan (untuk pendaftaran)': 'Display name (for sign up)', 'Lupa kata sandi?': 'Forgot password?', 'Lihat sandi': 'Show password', 'Sembunyikan sandi': 'Hide password', 'Tentang': 'About', 'Privasi': 'Privacy', 'Kontak': 'Contact', 'Ketentuan': 'Terms', 'Tersimpan': 'Saved', 'Simpan dulu': 'Read later', 'Tersimpan ✓': 'Saved ✓', 'Simpan PDF': 'Save PDF', 'Bagikan': 'Share', 'Salin tautan': 'Copy link', 'Ukuran huruf ': 'Text size ', 'Dengarkan': 'Listen', 'Berhenti': 'Stop', 'Salin kutipan': 'Copy quote', 'Salin kode': 'Copy code', 'Lanjutkan membaca ↓': 'Continue reading ↓', 'Komentar': 'Comments', 'Kirim': 'Send', 'Suka': 'Like', 'Lapor': 'Report', 'Kirim tulisan': 'Write', 'Profil & artikel saya': 'My profile & articles', 'Keluar': 'Sign out', 'Ke beranda': 'Home', 'Tampilan situs': 'Site theme', 'Memuat…': 'Loading…' };
+  const D = { 'Semua': 'All', 'Terbaru': 'Latest', 'Terpopuler': 'Popular', 'Muat lagi': 'Load more', 'Masuk': 'Sign in', 'Daftar': 'Sign up', 'Masuk atau daftar': 'Sign in or sign up', 'Kata sandi (min. 8 karakter)': 'Password (min. 8 characters)', 'Nama tampilan (untuk pendaftaran)': 'Display name (for sign up)', 'Lupa kata sandi?': 'Forgot password?', 'Lihat sandi': 'Show password', 'Sembunyikan sandi': 'Hide password', 'Tentang': 'About', 'Privasi': 'Privacy', 'Kontak': 'Contact', 'Ketentuan': 'Terms', 'Tersimpan': 'Saved', 'Simpan dulu': 'Read later', 'Tersimpan ✓': 'Saved ✓', 'Simpan PDF': 'Save PDF', 'Bagikan': 'Share', 'Salin tautan': 'Copy link', 'Ukuran huruf ': 'Text size ', 'Salin kutipan': 'Copy quote', 'Salin kode': 'Copy code', 'Lanjutkan membaca ↓': 'Continue reading ↓', 'Komentar': 'Comments', 'Kirim': 'Send', 'Suka': 'Like', 'Lapor': 'Report', 'Kirim tulisan': 'Write', 'Profil & artikel saya': 'My profile & articles', 'Keluar': 'Sign out', 'Ke beranda': 'Home', 'Tampilan situs': 'Site theme', 'Memuat…': 'Loading…' };
   const run = root => {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = w.currentNode; n; n = w.nextNode()) {

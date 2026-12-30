@@ -169,3 +169,17 @@ main#app.boot::before{content:"";position:absolute;top:80px;left:calc(50% - 22px
 @media print{.tags{display:none!important}}
 .ava{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:middle;color:#fff;font-weight:700}
 .cm.reply{margin-left:28px;border-left:3px solid var(--rule);padding-left:10px}
+
+/* Perbaikan tampilan */
+.feat:not(:has(img)){display:block}
+.fsbar{justify-content:flex-start;gap:6px;border-block:1px solid var(--rule);padding:8px 0;margin:8px 0 16px}
+.fsbar .btn{padding:7px 12px;min-height:40px;font-size:.9rem}
+@media(max-width:520px){.fsbar{font-size:0;gap:6px}}
+.art hr{border:0;border-top:1px solid var(--rule);margin:20px 0 14px}
+.art>.btn.out{padding:8px 14px;margin-bottom:8px;min-height:42px}
+.tags a{display:inline-block;background:var(--soft);border:1px solid var(--rule);border-radius:999px;padding:2px 12px;text-decoration:none}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+html:not([data-bold]) .card>p:not(.muted){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+html:not([data-bold]) .card{transition:box-shadow .15s,transform .15s}
+@media(hover:hover){html:not([data-bold]) .card:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(20,35,70,.1)}}
+@media(prefers-reduced-motion:reduce){html:not([data-bold]) .card{transition:none}}

@@ -3,7 +3,7 @@
   const app = document.getElementById('app'); if (!app) return;
   const mk = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; if (tag === 'button') e.type = 'button'; return e; };
   let size = 100; try { size = Math.min(140, Math.max(90, +localStorage.getItem('fs') || 100)); } catch (e) { }
-  const setSize = () => app.querySelectorAll('.art .prose').forEach(p => { p.style.fontSize = size + '%'; });
+  const setSize = () => app.querySelectorAll('.art .prose').forEach(p => { p.style.fontSize = size === 100 ? '' : (1.12 * size / 100) + 'rem'; /* ikut ukuran asli tema */ });
   const step = d => { size = Math.min(140, Math.max(90, size + d)); try { localStorage.setItem('fs', size); } catch (e) { } setSize(); };
   const top = mk('button', 'totop', '↑'); top.hidden = true; top.setAttribute('aria-label', 'Kembali ke atas');
   top.onclick = () => scrollTo({ top: 0, behavior: 'smooth' }); document.body.append(top);

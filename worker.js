@@ -63,6 +63,11 @@ async function resolve(env, seg) {
     if (!u) return { status: 200 };
     return u.length ? { status: 200, meta: { title: `${u[0].name} | ${NAME}`, desc: u[0].bio || `Tulisan ${u[0].name} di ${NAME}.` } } : { status: 404 };
   }
+  if (seg.length === 2 && a === 'tag' && ok(b)) {
+    const r = await get(env, `posts?select=slug&tags=cs.{${b}}&${live()}&limit=1`);
+    if (!r) return { status: 200 };
+    return r.length ? { status: 200, meta: { title: `#${b} | ${NAME}`, desc: `Artikel bertag ${b} di ${NAME}.` } } : { status: 404 };
+  }
   if (seg.length === 1 && ok(a)) {
     const c = await get(env, `categories?select=name&slug=eq.${a}&limit=1`);
     if (!c) return { status: 200 };

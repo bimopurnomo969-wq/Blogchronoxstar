@@ -165,3 +165,7 @@ main#app.boot::before{content:"";position:absolute;top:80px;left:calc(50% - 22px
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes reveal{to{visibility:visible}}
 @keyframes hide{to{opacity:0}}
+.tags a{margin-right:8px;font-size:14px}
+@media print{.tags{display:none!important}}
+.ava{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:middle;color:#fff;font-weight:700}
+.cm.reply{margin-left:28px;border-left:3px solid var(--rule);padding-left:10px}
